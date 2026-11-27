@@ -158,6 +158,7 @@ export const LoginView: React.FC = () => {
             onClick={() => {
               setActivePortal('teacher');
               setErrorMsg(null);
+              setShowPassword(false);
             }}
             className={`px-2.5 sm:px-4 py-1.5 sm:py-2 text-[11px] sm:text-xs font-bold rounded-xl transition-all cursor-pointer ${
               activePortal === 'teacher'
@@ -172,6 +173,7 @@ export const LoginView: React.FC = () => {
             onClick={() => {
               setActivePortal('admin');
               setErrorMsg(null);
+              setShowPassword(false);
             }}
             className={`px-2.5 sm:px-4 py-1.5 sm:py-2 text-[11px] sm:text-xs font-bold rounded-xl transition-all cursor-pointer ${
               activePortal === 'admin'
@@ -186,6 +188,7 @@ export const LoginView: React.FC = () => {
             onClick={() => {
               setActivePortal('student');
               setErrorMsg(null);
+              setShowPassword(false);
             }}
             className={`px-2.5 sm:px-4 py-1.5 sm:py-2 text-[11px] sm:text-xs font-bold rounded-xl transition-all cursor-pointer ${
               activePortal === 'student'
