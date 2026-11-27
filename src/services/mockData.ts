@@ -5,17 +5,18 @@ export const initialSettings: SchoolSettings = {
   motto: 'DISCIPLINE • EXCELLENCE • FUTURE',
   currentTerm: 'Term 1',
   currentAcademicYear: '2025/2026',
-  headmasterName: 'Dr. C. G. Mugabe',
   address: 'Dadaya Mission, P. Bag 650, Zvishavane, Zimbabwe',
   phone: '+263 51 2234 / 2235',
   email: 'admin@dadaya.ac.zw',
   firebaseConfigured: false,
   gradeBoundaries: [
     { grade: 'A', minMark: 80, maxMark: 100, remark: 'Distinction / Excellent effort', category: 'Excellent' },
-    { grade: 'B', minMark: 70, maxMark: 79, remark: 'Good performance. Keep it up', category: 'Good' },
-    { grade: 'C', minMark: 50, maxMark: 69, remark: 'Credit pass. Work harder', category: 'Fair' },
-    { grade: 'D', minMark: 40, maxMark: 49, remark: 'Pass. Needs more attention', category: 'Needs Improvement' },
-    { grade: 'U', minMark: 0, maxMark: 39, remark: 'Ungraded. Urgent intervention needed', category: 'Needs Improvement' },
+    { grade: 'B', minMark: 70, maxMark: 79, remark: 'Very good performance. Keep it up', category: 'Good' },
+    { grade: 'C', minMark: 60, maxMark: 69, remark: 'Credit pass. Good progress', category: 'Fair' },
+    { grade: 'D', minMark: 50, maxMark: 59, remark: 'Pass. Room for improvement', category: 'Fair' },
+    { grade: 'E', minMark: 40, maxMark: 49, remark: 'Marginal pass. More effort needed', category: 'Needs Improvement' },
+    { grade: 'O', minMark: 30, maxMark: 39, remark: 'Ordinary pass. Remedial support advised', category: 'Needs Improvement' },
+    { grade: 'F', minMark: 0, maxMark: 29, remark: 'Fail. Urgent academic intervention needed', category: 'Needs Improvement' },
   ],
 };
 

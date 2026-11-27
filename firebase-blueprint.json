@@ -10,15 +10,15 @@
         "surname": { "type": "string", "maxLength": 100 },
         "classId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "className": { "type": "string", "maxLength": 100 },
-        "dob": { "type": "string", "maxLength": 20 },
         "gender": { "type": "string", "enum": ["Male", "Female"] },
         "status": { "type": "string", "enum": ["Active", "Inactive", "Transferred"] },
         "email": { "type": "string", "maxLength": 120 },
+        "password": { "type": "string", "maxLength": 120 },
         "guardianName": { "type": "string", "maxLength": 120 },
         "guardianPhone": { "type": "string", "maxLength": 30 },
         "address": { "type": "string", "maxLength": 200 }
       },
-      "required": ["id", "name", "surname", "classId", "className", "dob", "gender", "status"]
+      "required": ["id", "name", "surname", "classId", "className", "status"]
     },
     "teacher": {
       "title": "Teacher",
@@ -108,7 +108,6 @@
         "motto": { "type": "string", "maxLength": 100 },
         "currentTerm": { "type": "string", "enum": ["Term 1", "Term 2", "Term 3"] },
         "currentAcademicYear": { "type": "string", "maxLength": 20 },
-        "headmasterName": { "type": "string", "maxLength": 100 },
         "address": { "type": "string", "maxLength": 255 },
         "phone": { "type": "string", "maxLength": 50 },
         "email": { "type": "string", "maxLength": 100 }

@@ -31,6 +31,7 @@ import {
 
 const STORAGE_KEY = 'dadaya_portal_db_v6_lowersix_streams';
 const OFFLINE_QUEUE_KEY = 'dadaya_offline_enrollment_queue_v1';
+const MARKS_PURGE_KEY = 'dadaya_marks_cleared_20261127_v1';
 
 export interface OfflineQueueItem {
   id: string;
@@ -115,6 +116,32 @@ class DataService {
             }
           }
 
+          // Clear previously entered marks once during this release migration
+          const marksAlreadyPurged = localStorage.getItem(MARKS_PURGE_KEY) === 'done';
+          if (!marksAlreadyPurged) {
+            parsed.marks = [];
+          }
+
+          // Migrate settings: remove headmasterName and upgrade grading scale (remove U, add E, O, F)
+          if (parsed.settings) {
+            if ('headmasterName' in parsed.settings) {
+              delete parsed.settings.headmasterName;
+            }
+            const boundaries: GradeBoundary[] = Array.isArray(parsed.settings.gradeBoundaries)
+              ? parsed.settings.gradeBoundaries
+              : [];
+            const hasOldU = boundaries.some((b: any) => b.grade === 'U');
+            const hasNewGrades =
+              boundaries.some((b: any) => b.grade === 'E') &&
+              boundaries.some((b: any) => b.grade === 'O') &&
+              boundaries.some((b: any) => b.grade === 'F');
+            if (hasOldU || !hasNewGrades) {
+              parsed.settings.gradeBoundaries = initialSettings.gradeBoundaries;
+            }
+          } else {
+            parsed.settings = initialSettings;
+          }
+
           return parsed;
         }
       }
@@ -160,9 +187,39 @@ class DataService {
     });
   }
 
+  private async purgeRemoteMarksCollection(): Promise<number> {
+    let deleted = 0;
+    try {
+      const snap = await getDocs(collection(db, 'marks'));
+      if (!snap.empty) {
+        await Promise.all(
+          snap.docs.map((docSnap) => deleteDoc(doc(db, 'marks', docSnap.id)))
+        );
+        deleted = snap.size;
+      }
+    } catch (err) {
+      console.warn('Firestore marks purge notice:', err);
+    }
+    return deleted;
+  }
+
   // --- Real-Time Firestore Synchronization ---
   private async initFirestoreSync() {
     try {
+      // One-time clear of previously entered marks in Firestore & offline queue
+      const needsMarksPurge =
+        typeof localStorage !== 'undefined' && localStorage.getItem(MARKS_PURGE_KEY) !== 'done';
+      if (needsMarksPurge) {
+        this.state.marks = [];
+        this.pendingQueue = this.pendingQueue.filter((q) => q.type !== 'mark');
+        this.saveOfflineQueue();
+        this.saveLocalState();
+        await this.purgeRemoteMarksCollection();
+        if (typeof localStorage !== 'undefined') {
+          localStorage.setItem(MARKS_PURGE_KEY, 'done');
+        }
+      }
+
       // 1. Students Snapshot
       onSnapshot(
         collection(db, 'students'),
@@ -195,6 +252,9 @@ class DataService {
               remoteMarks.push(docSnap.data() as Mark);
             });
             this.state.marks = remoteMarks;
+            this.saveLocalState();
+          } else if (!snapshot.metadata.fromCache && this.state.marks.length > 0) {
+            this.state.marks = [];
             this.saveLocalState();
           }
         },
@@ -281,7 +341,7 @@ class DataService {
 
   // --- Grade Calculation Logic ---
   public calculateGrade(mark: number, boundaries?: GradeBoundary[]): {
-    grade: 'A' | 'B' | 'C' | 'D' | 'U';
+    grade: 'A' | 'B' | 'C' | 'D' | 'E' | 'O' | 'F';
     remark: string;
     category: 'Excellent' | 'Good' | 'Fair' | 'Needs Improvement';
   } {
@@ -296,10 +356,12 @@ class DataService {
       };
     }
     if (clamped >= 80) return { grade: 'A', remark: 'Distinction / Excellent effort', category: 'Excellent' };
-    if (clamped >= 70) return { grade: 'B', remark: 'Good performance. Keep it up', category: 'Good' };
-    if (clamped >= 50) return { grade: 'C', remark: 'Credit pass. Work harder', category: 'Fair' };
-    if (clamped >= 40) return { grade: 'D', remark: 'Pass. Needs more attention', category: 'Needs Improvement' };
-    return { grade: 'U', remark: 'Ungraded. Urgent intervention needed', category: 'Needs Improvement' };
+    if (clamped >= 70) return { grade: 'B', remark: 'Very good performance. Keep it up', category: 'Good' };
+    if (clamped >= 60) return { grade: 'C', remark: 'Credit pass. Good progress', category: 'Fair' };
+    if (clamped >= 50) return { grade: 'D', remark: 'Pass. Room for improvement', category: 'Fair' };
+    if (clamped >= 40) return { grade: 'E', remark: 'Marginal pass. More effort needed', category: 'Needs Improvement' };
+    if (clamped >= 30) return { grade: 'O', remark: 'Ordinary pass. Remedial support advised', category: 'Needs Improvement' };
+    return { grade: 'F', remark: 'Fail. Urgent academic intervention needed', category: 'Needs Improvement' };
   }
 
   // --- Students CRUD ---
@@ -1010,6 +1072,35 @@ class DataService {
     return true;
   }
 
+  public async clearAllMarks(authorName = 'Administrator'): Promise<{ deletedCount: number }> {
+    const localIds = this.state.marks.map((m) => m.id);
+    const localCount = localIds.length;
+
+    this.state.marks = [];
+    this.pendingQueue = this.pendingQueue.filter((q) => q.type !== 'mark');
+    this.saveOfflineQueue();
+
+    this.logActivity({
+      user: authorName,
+      role: 'admin',
+      action: 'All marks cleared',
+      details: `Cleared ${localCount} entered mark record(s) across all classes and terms`,
+    });
+    this.saveLocalState();
+
+    // Delete individual cached IDs and any remote documents in Firestore
+    await Promise.all(
+      localIds.map((id) =>
+        deleteDoc(doc(db, 'marks', id)).catch((err) => {
+          console.warn('Firestore mark delete note:', err);
+        })
+      )
+    );
+    const remoteDeleted = await this.purgeRemoteMarksCollection();
+
+    return { deletedCount: Math.max(localCount, remoteDeleted) };
+  }
+
   // --- Student Attendance Summary ---
   public getAttendanceSummary(studentId: string) {
     const totalDays = 65;
@@ -1096,13 +1187,6 @@ class DataService {
       teacherRemarks = 'Marks pending evaluation.';
     }
 
-    const headmasterRemarks =
-      averagePercentage >= 75
-        ? 'A commendable result reflecting Dadaya High School ideals of Discipline & Excellence.'
-        : averagePercentage >= 50
-        ? 'Satisfactory term. Encourage greater focus in subsequent terms.'
-        : 'More commitment required to achieve school standards.';
-
     const positionInfo = this.calculateClassPosition(student.id, student.classId, term, academicYear);
     const attendance = this.getAttendanceSummary(student.id);
 
@@ -1122,7 +1206,6 @@ class DataService {
       averagePercentage,
       overallGrade: overallGradeInfo.grade,
       teacherRemarks,
-      headmasterRemarks,
       generatedDate: new Date().toLocaleDateString('en-GB', {
         day: '2-digit',
         month: 'short',
@@ -1136,7 +1219,6 @@ class DataService {
       attendanceTotal: attendance.total,
       attendanceRate: attendance.rate,
       classTeacherName,
-      headmasterName: this.state.settings.headmasterName || 'Dr. C. G. Mugabe',
       schoolMotto: 'Education for Life • Imfundo Yempilo • Dzidzo Youpenyu',
       isComplete: subjectRecords.length >= 3,
     };

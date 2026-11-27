@@ -2,12 +2,13 @@ import React, { useState, useEffect } from 'react';
 import dataService from '../../services/dataService';
 import { Mark, MarkStatus } from '../../types';
 import {
-  FileCheck2,
   Search,
   CheckCircle2,
   Edit2,
   Check,
   X,
+  Trash2,
+  AlertTriangle,
 } from 'lucide-react';
 
 export const AdminMarksView: React.FC = () => {
@@ -33,7 +34,14 @@ export const AdminMarksView: React.FC = () => {
 
   const [editingMark, setEditingMark] = useState<Mark | null>(null);
   const [editValue, setEditValue] = useState<string>('');
-  const [notification, setNotification] = useState<string | null>(null);
+  const [notification, setNotification] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const [isClearModalOpen, setIsClearModalOpen] = useState(false);
+  const [isClearing, setIsClearing] = useState(false);
+  const [, setRefreshCount] = useState(0);
+
+  useEffect(() => {
+    return dataService.subscribe(() => setRefreshCount((c) => c + 1));
+  }, []);
 
   const marks = dataService.getMarks({
     classId: selectedClass,
@@ -54,7 +62,7 @@ export const AdminMarksView: React.FC = () => {
 
   const handleApprove = (markId: string) => {
     dataService.updateMarkStatus(markId, 'Approved', 'Administrator');
-    setNotification('Mark approved and verified.');
+    setNotification({ type: 'success', message: 'Mark approved and verified.' });
     setTimeout(() => setNotification(null), 3000);
   };
 
@@ -64,8 +72,21 @@ export const AdminMarksView: React.FC = () => {
         dataService.updateMarkStatus(m.id, 'Approved', 'Administrator');
       }
     });
-    setNotification(`All ${marks.length} filtered marks approved successfully.`);
+    setNotification({ type: 'success', message: `All ${marks.length} filtered marks approved successfully.` });
     setTimeout(() => setNotification(null), 3500);
+  };
+
+  const handleClearAllMarks = async () => {
+    setIsClearing(true);
+    const { deletedCount } = await dataService.clearAllMarks('Administrator');
+    setIsClearing(false);
+    setIsClearModalOpen(false);
+    setEditingMark(null);
+    setNotification({
+      type: 'success',
+      message: `Cleared all entered marks (${deletedCount} record${deletedCount === 1 ? '' : 's'} removed).`,
+    });
+    setTimeout(() => setNotification(null), 4000);
   };
 
   const handleStartEdit = (m: Mark) => {
@@ -77,29 +98,25 @@ export const AdminMarksView: React.FC = () => {
     if (!editingMark) return;
     const num = Number(editValue);
     if (isNaN(num) || num < 0 || num > 100) {
-      alert('Mark must be between 0 and 100.');
+      setNotification({ type: 'error', message: 'Mark must be between 0 and 100.' });
+      setTimeout(() => setNotification(null), 3500);
       return;
     }
 
-    const { grade, remark } = dataService.calculateGrade(num);
-    const existing = dataService.getMarks().find((m) => m.id === editingMark.id);
-    if (existing) {
-      existing.mark = Math.round(num);
-      existing.percentage = Math.round(num);
-      existing.grade = grade;
-      existing.remark = remark;
-      existing.status = 'Approved';
-      existing.updatedAt = new Date().toISOString();
-      dataService.logActivity({
-        user: 'Administrator',
-        role: 'admin',
-        action: `Mark corrected - ${existing.studentName} ${existing.surname}`,
-        details: `${existing.subjectName} updated to ${num}% (${grade})`,
-      });
-    }
+    dataService.saveMarksBatch(
+      [{ studentId: editingMark.studentId, mark: Math.round(num), status: 'Approved' }],
+      {
+        classId: editingMark.classId,
+        subjectId: editingMark.subjectId,
+        term: editingMark.term,
+        academicYear: editingMark.academicYear,
+        teacherId: editingMark.teacherId,
+        teacherName: editingMark.teacherName,
+      }
+    );
 
     setEditingMark(null);
-    setNotification('Mark corrected and updated.');
+    setNotification({ type: 'success', message: 'Mark corrected, persisted, and approved.' });
     setTimeout(() => setNotification(null), 3000);
   };
 
@@ -114,20 +131,41 @@ export const AdminMarksView: React.FC = () => {
             Centrally verify, edit, and approve teacher marks before report card publication.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={handleBatchApproveAll}
-          className="flex items-center gap-2 px-4 py-2.5 bg-[#1557B0] hover:bg-[#082B63] text-white rounded-xl text-xs sm:text-sm font-bold shadow-md transition-all active:scale-[0.99] self-start sm:self-auto cursor-pointer"
-        >
-          <CheckCircle2 className="w-4 h-4" />
-          <span>Batch Approve Filtered Marks</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          <button
+            type="button"
+            onClick={() => setIsClearModalOpen(true)}
+            disabled={dataService.getMarks().length === 0}
+            className="flex items-center gap-2 px-4 py-2.5 bg-rose-50 hover:bg-rose-100 disabled:opacity-50 text-rose-700 border border-rose-200 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer disabled:cursor-not-allowed"
+          >
+            <Trash2 className="w-4 h-4" />
+            <span>Clear All Marks</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleBatchApproveAll}
+            className="flex items-center gap-2 px-4 py-2.5 bg-[#1557B0] hover:bg-[#082B63] text-white rounded-xl text-xs sm:text-sm font-bold shadow-md transition-all active:scale-[0.99] cursor-pointer"
+          >
+            <CheckCircle2 className="w-4 h-4" />
+            <span>Batch Approve Filtered Marks</span>
+          </button>
+        </div>
       </div>
 
       {notification && (
-        <div className="p-3 bg-blue-50 border border-blue-200 text-[#082B63] text-xs sm:text-sm rounded-xl flex items-center gap-2 shadow-xs">
-          <CheckCircle2 className="w-4 h-4 text-[#1557B0]" />
-          <span className="font-medium">{notification}</span>
+        <div
+          className={`p-3 border text-xs sm:text-sm rounded-xl flex items-center gap-2 shadow-xs ${
+            notification.type === 'error'
+              ? 'bg-rose-50 border-rose-200 text-rose-800'
+              : 'bg-blue-50 border-blue-200 text-[#082B63]'
+          }`}
+        >
+          {notification.type === 'error' ? (
+            <AlertTriangle className="w-4 h-4 text-rose-600" />
+          ) : (
+            <CheckCircle2 className="w-4 h-4 text-[#1557B0]" />
+          )}
+          <span className="font-medium">{notification.message}</span>
         </div>
       )}
 
@@ -330,6 +368,44 @@ export const AdminMarksView: React.FC = () => {
           </table>
         </div>
       </div>
+
+      {/* Clear All Marks Confirmation Modal */}
+      {isClearModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-slate-200 space-y-4">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-full bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-lg font-extrabold text-[#082B63]">Clear All Entered Marks?</h3>
+                <p className="text-xs text-slate-500">This action affects all classes, subjects, and terms.</p>
+              </div>
+            </div>
+            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+              This will permanently remove all <span className="font-bold text-slate-900">{dataService.getMarks().length}</span> entered mark record(s) from both local storage and Cloud Firestore. Student profiles and classes will remain intact.
+            </p>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={isClearing}
+                onClick={() => setIsClearModalOpen(false)}
+                className="px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isClearing}
+                onClick={handleClearAllMarks}
+                className="px-4 py-2 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 disabled:opacity-50 rounded-xl cursor-pointer"
+              >
+                {isClearing ? 'Clearing Marks...' : 'Yes, Clear All Marks'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

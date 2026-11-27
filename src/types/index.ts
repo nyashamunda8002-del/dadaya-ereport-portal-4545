@@ -75,7 +75,7 @@ export interface Mark {
   academicYear: string; // e.g. "2025/2026"
   mark: number; // 0 - 100
   percentage: number;
-  grade: 'A' | 'B' | 'C' | 'D' | 'U';
+  grade: 'A' | 'B' | 'C' | 'D' | 'E' | 'O' | 'F';
   remark: string;
   status: MarkStatus;
   createdAt: string;
@@ -104,7 +104,6 @@ export interface ReportCard {
   averagePercentage: number;
   overallGrade: string;
   teacherRemarks: string;
-  headmasterRemarks: string;
   generatedDate: string;
   status: 'Draft' | 'Published';
   classPosition?: string;
@@ -114,7 +113,6 @@ export interface ReportCard {
   attendanceTotal?: number;
   attendanceRate?: string;
   classTeacherName?: string;
-  headmasterName?: string;
   schoolMotto?: string;
   isComplete?: boolean;
 }
@@ -129,7 +127,7 @@ export interface ActivityLog {
 }
 
 export interface GradeBoundary {
-  grade: 'A' | 'B' | 'C' | 'D' | 'U';
+  grade: 'A' | 'B' | 'C' | 'D' | 'E' | 'O' | 'F';
   minMark: number;
   maxMark: number;
   remark: string;
@@ -141,7 +139,6 @@ export interface SchoolSettings {
   motto: string;
   currentTerm: 'Term 1' | 'Term 2' | 'Term 3';
   currentAcademicYear: string;
-  headmasterName: string;
   address: string;
   phone: string;
   email: string;
