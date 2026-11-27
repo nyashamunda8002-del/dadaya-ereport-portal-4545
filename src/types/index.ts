@@ -15,7 +15,6 @@ export interface Student {
   surname: string;
   classId: string;
   className: string;
-  dob?: string; // YYYY-MM-DD
   gender?: 'Male' | 'Female';
   status: 'Active' | 'Inactive' | 'Transferred';
   email?: string;

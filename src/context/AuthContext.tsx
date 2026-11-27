@@ -10,7 +10,6 @@ interface AuthContextType {
   isLoading: boolean;
   loginAsStudent: (data: {
     schoolId?: string;
-    dob?: string;
     name?: string;
     surname?: string;
     classId?: string;
@@ -23,7 +22,6 @@ interface AuthContextType {
     classId: string;
     password?: string;
     gender?: 'Male' | 'Female';
-    dob?: string;
     studentId?: string;
     guardianName?: string;
     guardianPhone?: string;
@@ -82,7 +80,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const loginAsStudent = async (data: {
     schoolId?: string;
-    dob?: string;
     name?: string;
     surname?: string;
     classId?: string;
@@ -93,7 +90,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     await new Promise((r) => setTimeout(r, 400)); // Smooth realistic loading
 
     const targetSchoolId = (data.schoolId || data.studentId || '').trim().toUpperCase();
-    const cleanDob = (data.dob || '').trim();
+    const cleanPassword = (data.password || '').trim();
 
     if (!targetSchoolId) {
       setIsLoading(false);
@@ -103,11 +100,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       };
     }
 
-    if (!cleanDob) {
+    if (!cleanPassword) {
       setIsLoading(false);
       return {
         success: false,
-        error: 'Date of Birth is required to verify candidate identity and protect student record privacy.',
+        error: 'Password is required to verify candidate identity and protect student record privacy.',
       };
     }
 
@@ -121,10 +118,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         name: 'Tendai',
         surname: 'Shumba',
         classId: 'lower-six-sciences',
-        dob: '2008-05-14',
         gender: 'Male',
         status: 'Active',
         email: 'tendai.shumba@student.dadaya.ac.zw',
+        password: 'password123',
       });
     }
 
@@ -144,19 +141,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       };
     }
 
-    // Strict DOB validation to guarantee student privacy
-    if (student.dob) {
-      const normInput = cleanDob.replace(/[/]/g, '-');
-      const normSaved = student.dob.replace(/[/]/g, '-');
-      if (normInput !== normSaved) {
-        setIsLoading(false);
-        return {
-          success: false,
-          error: 'Date of birth does not match official candidate records. Access rejected for student privacy.',
-        };
-      }
-    } else {
-      student.dob = cleanDob;
+    // Strict password validation to guarantee student privacy
+    if (!student.password) {
+      setIsLoading(false);
+      return {
+        success: false,
+        error: 'No portal password has been assigned to this student account yet. Please contact the school administration.',
+      };
+    }
+
+    if (cleanPassword !== student.password) {
+      setIsLoading(false);
+      return {
+        success: false,
+        error: 'Incorrect password. Please verify your student account password.',
+      };
     }
 
     const user: User = {
@@ -189,7 +188,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     classId: string;
     password?: string;
     gender?: 'Male' | 'Female';
-    dob?: string;
     studentId?: string;
     guardianName?: string;
     guardianPhone?: string;
@@ -232,7 +230,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         name: cleanName,
         surname: cleanSurname,
         classId: data.classId,
-        dob: data.dob || '2008-01-01',
         gender: data.gender || 'Male',
         status: 'Active',
         email: `${cleanName.toLowerCase()}.${cleanSurname.toLowerCase()}@student.dadaya.ac.zw`,
@@ -343,32 +340,39 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     await new Promise((r) => setTimeout(r, 450));
 
     const cleanEmail = email.trim().toLowerCase();
-    if (cleanEmail === 'admin@dadaya.ac.zw' || cleanEmail === 'admin' || cleanEmail.includes('admin')) {
-      const user: User = {
-        id: 'admin-001',
-        displayName: 'School Administrator',
-        role: 'admin',
-        email: 'admin@dadaya.ac.zw',
-      };
+    const cleanPassword = password.trim();
 
-      setCurrentUser(user);
-      setCurrentStudent(null);
-      setCurrentTeacher(null);
-      saveSession(user);
-
-      dataService.logActivity({
-        user: 'Administrator',
-        role: 'admin',
-        action: 'Administrator logged in to management console',
-        details: 'Full system privileges granted',
-      });
-
+    if (cleanEmail !== 'admin@dadaya.ac.zw') {
       setIsLoading(false);
-      return { success: true };
+      return { success: false, error: 'Administrator account not found. Please verify your email address.' };
     }
 
+    if (cleanPassword !== 'password123') {
+      setIsLoading(false);
+      return { success: false, error: 'Incorrect administrator password. Please verify your password.' };
+    }
+
+    const user: User = {
+      id: 'admin-001',
+      displayName: 'School Administrator',
+      role: 'admin',
+      email: 'admin@dadaya.ac.zw',
+    };
+
+    setCurrentUser(user);
+    setCurrentStudent(null);
+    setCurrentTeacher(null);
+    saveSession(user);
+
+    dataService.logActivity({
+      user: 'Administrator',
+      role: 'admin',
+      action: 'Administrator logged in to management console',
+      details: 'Full system privileges granted',
+    });
+
     setIsLoading(false);
-    return { success: false, error: 'Invalid administrator email or password. Use admin@dadaya.ac.zw' };
+    return { success: true };
   };
 
   // Quick portal session switch for administrative/commercial convenience

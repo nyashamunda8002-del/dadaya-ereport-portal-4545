@@ -54,7 +54,7 @@ export const LoginView: React.FC = () => {
 
   const [studentForm, setStudentForm] = useState({
     schoolId: '',
-    dob: '',
+    password: '',
   });
 
   const [teacherForm, setTeacherForm] = useState({
@@ -77,14 +77,14 @@ export const LoginView: React.FC = () => {
       return;
     }
 
-    if (!studentForm.dob.trim()) {
-      setErrorMsg('Please enter your Date of Birth.');
+    if (!studentForm.password.trim()) {
+      setErrorMsg('Please enter your password.');
       return;
     }
 
     const res = await loginAsStudent({
       schoolId: studentForm.schoolId.trim(),
-      dob: studentForm.dob.trim(),
+      password: studentForm.password,
     });
 
     if (!res.success && res.error) {
@@ -376,7 +376,7 @@ export const LoginView: React.FC = () => {
             </form>
           )}
 
-          {/* FORM 3: Student Sign In (School ID and Date of Birth) */}
+          {/* FORM 3: Student Sign In (School ID and Password) */}
           {activePortal === 'student' && (
             <form onSubmit={handleStudentSubmit} className="space-y-4">
               <div>
@@ -395,17 +395,36 @@ export const LoginView: React.FC = () => {
               </div>
 
               <div>
-                <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                  DATE OF BIRTH
-                </label>
-                <input
-                  type="date"
-                  required
-                  value={studentForm.dob}
-                  onChange={(e) => setStudentForm({ ...studentForm, dob: e.target.value })}
-                  className="w-full px-4 py-3 text-sm rounded-2xl border border-slate-200 bg-white text-slate-900 focus:ring-2 focus:ring-[#1557B0] focus:outline-hidden transition-all"
-                />
-                <p className="text-[11px] text-slate-400 mt-1">Verified with Dadaya High School admissions records</p>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider">
+                    PASSWORD
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setShowForgotPassword(true)}
+                    className="text-xs font-semibold text-[#1557B0] hover:underline cursor-pointer"
+                  >
+                    Forgot password?
+                  </button>
+                </div>
+                <div className="relative">
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    required
+                    placeholder="••••••••••"
+                    value={studentForm.password}
+                    onChange={(e) => setStudentForm({ ...studentForm, password: e.target.value })}
+                    className="w-full pl-4 pr-11 py-3 text-sm rounded-2xl border border-slate-200 bg-white text-slate-900 focus:ring-2 focus:ring-[#1557B0] focus:outline-hidden transition-all"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword(!showPassword)}
+                    className="absolute right-3.5 top-3.5 text-slate-400 hover:text-slate-700 cursor-pointer"
+                  >
+                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+                <p className="text-[11px] text-slate-400 mt-1">Verified with Dadaya High School student portal credentials</p>
               </div>
 
               <button
@@ -421,7 +440,7 @@ export const LoginView: React.FC = () => {
                 <div className="flex items-start gap-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200/90 text-left">
                   <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
                   <div className="text-[11px] text-slate-600 leading-relaxed">
-                    <span className="font-semibold text-slate-800">Candidate Privacy Protected:</span> Students must enter their verified School ID and official Date of Birth to view terminal report cards.
+                    <span className="font-semibold text-slate-800">Candidate Privacy Protected:</span> Students must enter their verified School ID and account password to view terminal report cards.
                   </div>
                 </div>
               </div>
@@ -454,7 +473,7 @@ export const LoginView: React.FC = () => {
             </div>
             <div className="text-xs text-slate-600 mt-3 space-y-2 leading-relaxed">
               <p>
-                For security reasons, teacher and administrator passwords are reset by the Dadaya High School IT administration department.
+                For security reasons, student, teacher, and administrator passwords are reset by the Dadaya High School IT administration department.
               </p>
               <div className="p-3 bg-blue-50 rounded-xl border border-blue-100 text-[#082B63]">
                 <p className="font-bold">Contact School IT Registrar:</p>

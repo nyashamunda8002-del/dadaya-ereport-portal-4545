@@ -5,12 +5,12 @@ import { DadayaCrest } from '../../components/DadayaLogo';
 import {
   User,
   GraduationCap,
-  Calendar,
   CreditCard,
   Mail,
   Phone,
   MapPin,
   ShieldCheck,
+  KeyRound,
   Award,
 } from 'lucide-react';
 
@@ -94,10 +94,12 @@ export const StudentProfileView: React.FC<{ onOpenReportCard: (id: string) => vo
             </div>
 
             <div className="flex items-center gap-3 text-slate-700">
-              <Calendar className="w-4 h-4 text-[#1557B0] shrink-0" />
+              <KeyRound className="w-4 h-4 text-[#1557B0] shrink-0" />
               <div>
-                <span className="text-xs text-slate-400 block">Date of Birth</span>
-                <span className="font-semibold text-slate-900">{student.dob || '2008-05-14'}</span>
+                <span className="text-xs text-slate-400 block">Portal Password</span>
+                <span className="font-semibold text-slate-900">
+                  {student.password ? 'Protected (••••••••)' : 'Not Assigned'}
+                </span>
               </div>
             </div>
 
