@@ -107,11 +107,11 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
       <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#082B63] via-[#0E3D7D] to-[#1557B0] text-white p-6 sm:p-8 shadow-md">
         {/* Campus photo overlay on right with soft gradient mask */}
         <div
-          className="absolute right-0 top-0 bottom-0 w-full sm:w-2/3 bg-cover bg-center opacity-30 mix-blend-luminosity pointer-events-none"
+          className="absolute right-0 top-0 bottom-0 w-full sm:w-2/3 bg-cover bg-center opacity-25 mix-blend-luminosity pointer-events-none"
           style={{
-            backgroundImage: 'url(/assets/aistudio/Screenshot_2026-10-24_104844_1711e564.png)',
-            maskImage: 'linear-gradient(to right, transparent, black 40%)',
-            WebkitMaskImage: 'linear-gradient(to right, transparent, black 40%)',
+            backgroundImage: 'url(/assets/aistudio/Dadaya_High_School_Campus_b24d215d.png)',
+            maskImage: 'linear-gradient(to right, transparent, black 45%)',
+            WebkitMaskImage: 'linear-gradient(to right, transparent, black 45%)',
           }}
         />
 

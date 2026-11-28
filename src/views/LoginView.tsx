@@ -72,8 +72,9 @@ export const LoginView: React.FC = () => {
     setErrorMsg(null);
     setSuccessMsg(null);
 
-    if (!studentForm.schoolId.trim()) {
-      setErrorMsg('Please enter your School ID (e.g. DHS001).');
+    const cleanNum = studentForm.schoolId.trim().replace(/^DHS/i, '');
+    if (!cleanNum) {
+      setErrorMsg('Please enter your candidate number after DHS (e.g. 100 for DHS100).');
       return;
     }
 
@@ -83,7 +84,7 @@ export const LoginView: React.FC = () => {
     }
 
     const res = await loginAsStudent({
-      schoolId: studentForm.schoolId.trim(),
+      schoolId: `DHS${cleanNum}`,
       password: studentForm.password,
     });
 
@@ -386,15 +387,24 @@ export const LoginView: React.FC = () => {
                 <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1.5">
                   STUDENT SCHOOL ID
                 </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. DHS001"
-                  value={studentForm.schoolId}
-                  onChange={(e) => setStudentForm({ ...studentForm, schoolId: e.target.value.toUpperCase() })}
-                  className="w-full px-4 py-3 text-sm rounded-2xl border border-slate-200 bg-white text-slate-900 focus:ring-2 focus:ring-[#1557B0] focus:outline-hidden font-mono tracking-wider transition-all uppercase"
-                />
-                <p className="text-[11px] text-slate-400 mt-1">Official candidate ID number (e.g. DHS001)</p>
+                <div className="flex items-center w-full rounded-2xl border border-slate-200 bg-white focus-within:ring-2 focus-within:ring-[#1557B0] overflow-hidden transition-all">
+                  <span className="pl-4 pr-1 py-3 text-sm font-mono font-bold text-[#082B63] tracking-wider select-none">
+                    DHS
+                  </span>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    required
+                    placeholder="100"
+                    value={studentForm.schoolId}
+                    onChange={(e) => {
+                      const clean = e.target.value.toUpperCase().replace(/^DHS/i, '').replace(/\s+/g, '');
+                      setStudentForm({ ...studentForm, schoolId: clean });
+                    }}
+                    className="flex-1 pr-4 py-3 text-sm bg-transparent text-slate-900 focus:outline-hidden font-mono tracking-wider uppercase"
+                  />
+                </div>
+                <p className="text-[11px] text-slate-400 mt-1">Enter your candidate number only (e.g. 100 for DHS100)</p>
               </div>
 
               <div>

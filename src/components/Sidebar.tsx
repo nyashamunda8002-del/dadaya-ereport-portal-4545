@@ -168,9 +168,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <div className="relative overflow-hidden bg-gradient-to-t from-[#082B63] via-[#103b7b] to-[#1557B0] text-white pt-10 pb-4 px-4 text-center mt-auto">
           {/* Subtle building silhouette graphic overlay */}
           <div
-            className="absolute inset-0 opacity-15 bg-cover bg-bottom mix-blend-screen pointer-events-none"
+            className="absolute inset-0 opacity-20 bg-cover bg-center mix-blend-luminosity pointer-events-none"
             style={{
-              backgroundImage: 'url(/assets/aistudio/Dadaya_High_School_E-Report_Portal_Showcase_acb996a7.png)',
+              backgroundImage: 'url(/assets/aistudio/Dadaya_High_School_Campus_b24d215d.png)',
             }}
           />
           <div className="relative z-10">

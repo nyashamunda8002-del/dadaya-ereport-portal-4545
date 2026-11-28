@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import dataService from '../../services/dataService';
 import { Student, SchoolClass } from '../../types';
 import {
@@ -32,6 +32,11 @@ export const AdminStudentsView: React.FC<AdminStudentsViewProps> = ({ onOpenRepo
   const [editingStudent, setEditingStudent] = useState<Student | null>(null);
   const [deletingStudent, setDeletingStudent] = useState<Student | null>(null);
   const [showModalPassword, setShowModalPassword] = useState(false);
+  const [, setRefreshCount] = useState(0);
+
+  useEffect(() => {
+    return dataService.subscribe(() => setRefreshCount((c) => c + 1));
+  }, []);
 
   const [formData, setFormData] = useState({
     id: '',
@@ -97,6 +102,7 @@ export const AdminStudentsView: React.FC<AdminStudentsViewProps> = ({ onOpenRepo
 
     if (editingStudent) {
       dataService.updateStudent(editingStudent.id, {
+        id: formData.id.trim().toUpperCase(),
         name: formData.name.trim(),
         surname: formData.surname.trim(),
         classId: formData.classId,

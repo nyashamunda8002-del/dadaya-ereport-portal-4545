@@ -111,17 +111,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const allStudents = dataService.getStudents();
     let student = allStudents.find((s) => s.id.toUpperCase() === targetSchoolId);
 
-    // Fallback lookup if DHS001 was initialized
-    if (!student && targetSchoolId === 'DHS001') {
+    // Ensure Nyasha Munda (DHS100) is provisioned if logging in before remote sync finishes
+    if (!student && targetSchoolId === 'DHS100') {
       student = dataService.addStudent({
-        id: 'DHS001',
-        name: 'Tendai',
-        surname: 'Shumba',
+        id: 'DHS100',
+        name: 'Nyasha',
+        surname: 'Munda',
         classId: 'lower-six-sciences',
         gender: 'Male',
         status: 'Active',
-        email: 'tendai.shumba@student.dadaya.ac.zw',
-        password: 'password123',
+        email: 'nyasha.munda@student.dadaya.ac.zw',
+        password: 'gundamunda',
       });
     }
 

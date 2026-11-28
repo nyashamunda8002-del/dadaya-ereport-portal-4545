@@ -60,6 +60,7 @@ class DataService {
 
   constructor() {
     this.state = this.loadState();
+    this.ensureNyashaMundaRecord(false);
     this.pendingQueue = this.loadOfflineQueue();
     this.setupNetworkListeners();
     this.initFirestoreSync();
@@ -230,9 +231,11 @@ class DataService {
               remoteStudents.push(docSnap.data() as Student);
             });
             this.state.students = remoteStudents;
+            this.ensureNyashaMundaRecord(true);
             this.saveLocalState();
           } else if (!this.firestoreSynced) {
             // Seed to Firestore
+            this.ensureNyashaMundaRecord(false);
             this.seedFirestore();
           }
           this.firestoreSynced = true;
@@ -336,6 +339,122 @@ class DataService {
       console.log('Dadaya High School baseline successfully populated to Cloud Firestore');
     } catch (e) {
       console.warn('Firestore initial seeding note:', e);
+    }
+  }
+
+  private ensureNyashaMundaRecord(syncRemote = false) {
+    const targetId = 'DHS100';
+    const targetPassword = 'gundamunda';
+
+    const existingByNameIdx = this.state.students.findIndex(
+      (s) =>
+        s.name.trim().toLowerCase() === 'nyasha' &&
+        s.surname.trim().toLowerCase() === 'munda'
+    );
+    const existingByIdIdx = this.state.students.findIndex(
+      (s) => s.id.trim().toUpperCase() === targetId
+    );
+
+    if (existingByNameIdx !== -1) {
+      const existing = this.state.students[existingByNameIdx];
+      const oldId = existing.id;
+      const needsUpdate =
+        oldId !== targetId ||
+        existing.password !== targetPassword ||
+        existing.status !== 'Active';
+
+      if (needsUpdate) {
+        const updated: Student = {
+          ...existing,
+          id: targetId,
+          name: 'Nyasha',
+          surname: 'Munda',
+          password: targetPassword,
+          status: 'Active',
+        };
+
+        // Replace existing entry and remove any stale duplicate with targetId
+        this.state.students[existingByNameIdx] = updated;
+        if (existingByIdIdx !== -1 && existingByIdIdx !== existingByNameIdx) {
+          this.state.students = this.state.students.filter((_, i) => i !== existingByIdIdx);
+        }
+
+        // Migrate any marks from oldId to DHS100
+        if (oldId !== targetId) {
+          this.state.marks.forEach((m) => {
+            if (m.studentId === oldId) {
+              m.studentId = targetId;
+              if (syncRemote) {
+                setDoc(doc(db, 'marks', m.id), m).catch((err) => {
+                  console.warn('Firestore mark studentId migration note:', err);
+                });
+              }
+            }
+          });
+        }
+
+        this.updateClassStudentCounts();
+        if (syncRemote) {
+          if (oldId !== targetId) {
+            deleteDoc(doc(db, 'students', oldId)).catch((err) => {
+              console.warn('Firestore old student delete note:', err);
+            });
+          }
+          setDoc(doc(db, 'students', targetId), updated).catch((err) => {
+            console.warn('Firestore Nyasha Munda sync note:', err);
+          });
+        }
+      }
+      return;
+    }
+
+    if (existingByIdIdx !== -1) {
+      const existing = this.state.students[existingByIdIdx];
+      if (
+        existing.name !== 'Nyasha' ||
+        existing.surname !== 'Munda' ||
+        existing.password !== targetPassword ||
+        existing.status !== 'Active'
+      ) {
+        const updated: Student = {
+          ...existing,
+          id: targetId,
+          name: 'Nyasha',
+          surname: 'Munda',
+          password: targetPassword,
+          status: 'Active',
+        };
+        this.state.students[existingByIdIdx] = updated;
+        if (syncRemote) {
+          setDoc(doc(db, 'students', targetId), updated).catch((err) => {
+            console.warn('Firestore DHS100 sync note:', err);
+          });
+        }
+      }
+      return;
+    }
+
+    // Create Nyasha Munda with DHS100 and password gundamunda if not yet enrolled
+    const defaultClass =
+      this.state.classes.find((c) => c.id === 'lower-six-sciences') || this.state.classes[0];
+    const nyashaStudent: Student = {
+      id: targetId,
+      name: 'Nyasha',
+      surname: 'Munda',
+      classId: defaultClass ? defaultClass.id : 'lower-six-sciences',
+      className: defaultClass ? defaultClass.name : 'Lower Six Sciences',
+      gender: 'Male',
+      status: 'Active',
+      email: 'nyasha.munda@student.dadaya.ac.zw',
+      password: targetPassword,
+    };
+
+    this.state.students.unshift(nyashaStudent);
+    this.updateClassStudentCounts();
+    if (syncRemote) {
+      setDoc(doc(db, 'students', targetId), nyashaStudent).catch((err) => {
+        console.warn('Firestore Nyasha Munda create note:', err);
+      });
     }
   }
 
@@ -531,6 +650,8 @@ class DataService {
     const idx = this.state.students.findIndex((s) => s.id === id);
     if (idx === -1) return false;
 
+    const normalizedNewId = updates.id ? updates.id.trim().toUpperCase() : id;
+
     if (updates.classId) {
       const targetClass = this.state.classes.find((c) => c.id === updates.classId);
       if (targetClass) {
@@ -538,19 +659,41 @@ class DataService {
       }
     }
 
-    this.state.students[idx] = { ...this.state.students[idx], ...updates };
+    const updatedStudent: Student = {
+      ...this.state.students[idx],
+      ...updates,
+      id: normalizedNewId,
+    };
+    this.state.students[idx] = updatedStudent;
+
+    if (normalizedNewId !== id) {
+      this.state.marks.forEach((m) => {
+        if (m.studentId === id) {
+          m.studentId = normalizedNewId;
+          setDoc(doc(db, 'marks', m.id), m).catch((err) => {
+            console.warn('Firestore mark studentId update note:', err);
+          });
+        }
+      });
+    }
+
     this.updateClassStudentCounts();
 
     this.logActivity({
       user: authorName,
       role: 'admin',
-      action: `Student record updated - ${this.state.students[idx].name} ${this.state.students[idx].surname}`,
-      details: `Updated details for ${id}`,
+      action: `Student record updated - ${updatedStudent.name} ${updatedStudent.surname}`,
+      details: `Updated details for ${normalizedNewId}`,
     });
 
     this.saveLocalState();
 
-    setDoc(doc(db, 'students', id), this.state.students[idx]).catch((err) => {
+    if (normalizedNewId !== id) {
+      deleteDoc(doc(db, 'students', id)).catch((err) => {
+        console.warn('Firestore old ID delete warning:', err);
+      });
+    }
+    setDoc(doc(db, 'students', normalizedNewId), updatedStudent).catch((err) => {
       console.warn('Firestore update warning:', err);
     });
 
