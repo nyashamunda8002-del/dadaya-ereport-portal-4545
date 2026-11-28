@@ -32,7 +32,7 @@ import {
 const STORAGE_KEY = 'dadaya_portal_db_v6_lowersix_streams';
 const OFFLINE_QUEUE_KEY = 'dadaya_offline_enrollment_queue_v1';
 const MARKS_PURGE_KEY = 'dadaya_marks_cleared_20261127_v1';
-const STUDENTS_RESET_KEY = 'dadaya_learners_reset_20261128_v2';
+const LOWER6_EXCLUSIVE_REPLACE_KEY = 'dadaya_lower6_exclusive_20261128_v3';
 
 export interface OfflineQueueItem {
   id: string;
@@ -124,15 +124,17 @@ class DataService {
             parsed.marks = [];
           }
 
-          // Reset all learner names and records across local state once during this release migration
-          const learnersAlreadyReset =
-            localStorage.getItem(STUDENTS_RESET_KEY) === 'done';
-          if (!learnersAlreadyReset) {
-            parsed.students = [];
+          // Replace students exclusively with the Lower 6 register once (no credentials outside this list)
+          const exclusiveRegisterApplied =
+            localStorage.getItem(LOWER6_EXCLUSIVE_REPLACE_KEY) === 'done';
+          if (!exclusiveRegisterApplied) {
+            parsed.students = [...initialStudents];
             parsed.marks = [];
             parsed.classes = (parsed.classes as SchoolClass[]).map((c) => ({
               ...c,
-              studentCount: 0,
+              studentCount: initialStudents.filter(
+                (s) => s.classId === c.id && s.status === 'Active'
+              ).length,
             }));
           }
 
@@ -250,12 +252,12 @@ class DataService {
         }
       }
 
-      // One-time reset & purge of all learner records from local state, offline queue, & Cloud Firestore
-      const needsLearnersReset =
+      // One-time exclusive replacement of students with Lower 6 register in local state & Cloud Firestore
+      const needsExclusiveRegister =
         typeof localStorage !== 'undefined' &&
-        localStorage.getItem(STUDENTS_RESET_KEY) !== 'done';
-      if (needsLearnersReset) {
-        this.state.students = [];
+        localStorage.getItem(LOWER6_EXCLUSIVE_REPLACE_KEY) !== 'done';
+      if (needsExclusiveRegister) {
+        this.state.students = [...initialStudents];
         this.state.marks = [];
         this.pendingQueue = this.pendingQueue.filter(
           (q) => q.type !== 'student' && q.type !== 'mark'
@@ -267,11 +269,15 @@ class DataService {
         await Promise.all([
           this.purgeRemoteStudentsCollection(),
           this.purgeRemoteMarksCollection(),
+        ]);
+
+        await Promise.all([
+          ...initialStudents.map((st) => setDoc(doc(db, 'students', st.id), st)),
           ...this.state.classes.map((c) => setDoc(doc(db, 'classes', c.id), c)),
         ]);
 
         if (typeof localStorage !== 'undefined') {
-          localStorage.setItem(STUDENTS_RESET_KEY, 'done');
+          localStorage.setItem(LOWER6_EXCLUSIVE_REPLACE_KEY, 'done');
         }
       }
 
@@ -1615,8 +1621,8 @@ class DataService {
           id: `act-reset-${Date.now()}`,
           user: 'System',
           role: 'admin',
-          action: 'All learner data reset to empty baseline',
-          details: 'Cleared all learner records, marks, and offline queue entries',
+          action: 'Dataset reset to official Lower 6 register',
+          details: 'Restored 88 official Lower 6 learners exclusively and cleared entered marks',
           timestamp: new Date().toLocaleString('en-GB', {
             day: '2-digit',
             month: 'short',
