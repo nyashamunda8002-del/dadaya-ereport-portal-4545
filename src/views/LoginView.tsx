@@ -404,7 +404,7 @@ export const LoginView: React.FC = () => {
                     className="flex-1 pr-4 py-3 text-sm bg-transparent text-slate-900 focus:outline-hidden font-mono tracking-wider uppercase"
                   />
                 </div>
-                <p className="text-[11px] text-slate-400 mt-1">Enter your candidate number only (e.g. 5301 for DHS5301)</p>
+                <p className="text-[11px] text-slate-400 mt-1">Enter your candidate number only (e.g. 5101, 5201, or 5301)</p>
               </div>
 
               <div>
@@ -424,7 +424,10 @@ export const LoginView: React.FC = () => {
                   <input
                     type={showPassword ? 'text' : 'password'}
                     required
-                    placeholder="••••••••••"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    placeholder="Enter your register password"
                     value={studentForm.password}
                     onChange={(e) => setStudentForm({ ...studentForm, password: e.target.value })}
                     className="w-full pl-4 pr-11 py-3 text-sm rounded-2xl border border-slate-200 bg-white text-slate-900 focus:ring-2 focus:ring-[#1557B0] focus:outline-hidden transition-all"
@@ -437,7 +440,7 @@ export const LoginView: React.FC = () => {
                     {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
                 </div>
-                <p className="text-[11px] text-slate-400 mt-1">Verified with Dadaya High School student portal credentials</p>
+                <p className="text-[11px] text-slate-400 mt-1">Use the exact lowercase password assigned on your class Student Register</p>
               </div>
 
               <button

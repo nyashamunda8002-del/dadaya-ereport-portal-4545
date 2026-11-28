@@ -25,6 +25,7 @@ import {
   doc,
   setDoc,
   deleteDoc,
+  getDoc,
   getDocs,
   onSnapshot,
 } from 'firebase/firestore';
@@ -32,7 +33,7 @@ import {
 const STORAGE_KEY = 'dadaya_portal_db_v6_lowersix_streams';
 const OFFLINE_QUEUE_KEY = 'dadaya_offline_enrollment_queue_v1';
 const MARKS_PURGE_KEY = 'dadaya_marks_cleared_20261127_v1';
-const LOWER6_EXCLUSIVE_REPLACE_KEY = 'dadaya_lower6_exclusive_20261128_v3';
+const LOWER6_EXCLUSIVE_REPLACE_KEY = 'dadaya_lower6_exclusive_20261128_v4';
 
 export interface OfflineQueueItem {
   id: string;
@@ -295,9 +296,16 @@ class DataService {
             .map((q) => q.data as Student);
 
           if (!snapshot.empty) {
+            const pdfById = new Map(initialStudents.map((s) => [s.id.toUpperCase(), s]));
             const remoteStudents: Student[] = [];
             snapshot.forEach((docSnap) => {
-              remoteStudents.push(docSnap.data() as Student);
+              const raw = docSnap.data() as Student;
+              const pdfMatch = raw?.id ? pdfById.get(raw.id.toUpperCase()) : undefined;
+              if (pdfMatch && !raw.password) {
+                remoteStudents.push({ ...raw, password: pdfMatch.password });
+              } else {
+                remoteStudents.push(raw);
+              }
             });
             // Preserve any locally queued offline students not yet uploaded
             for (const ps of pendingStudents) {
@@ -308,12 +316,8 @@ class DataService {
             this.state.students = remoteStudents;
             this.updateClassStudentCounts();
             this.saveLocalState();
-          } else if (!snapshot.metadata.fromCache && (this.state.students.length > 0 || pendingStudents.length > 0)) {
-            this.state.students = pendingStudents;
-            this.updateClassStudentCounts();
-            this.saveLocalState();
           } else if (!this.firestoreSynced) {
-            // Seed baseline school classes/subjects/teachers/settings (with 0 students)
+            // Seed baseline school classes/subjects/teachers/settings & register students
             this.seedFirestore();
           }
           this.firestoreSynced = true;
@@ -492,6 +496,37 @@ class DataService {
     return this.state.students.find(
       (s) => s.id.toLowerCase() === normalized || s.id.toLowerCase() === `dhs${normalized}`
     );
+  }
+
+  public async fetchStudentForLogin(schoolId: string): Promise<Student | undefined> {
+    const raw = schoolId.trim().toUpperCase();
+    if (!raw) return undefined;
+    const candidateId = raw.startsWith('DHS') ? raw : `DHS${raw}`;
+
+    const localMatch = this.getStudentById(candidateId);
+    try {
+      const snap = await getDoc(doc(db, 'students', candidateId));
+      if (snap.exists()) {
+        const remote = snap.data() as Student;
+        const pdfFallback = initialStudents.find((s) => s.id.toUpperCase() === candidateId);
+        const resolved: Student =
+          !remote.password && pdfFallback?.password
+            ? { ...remote, password: pdfFallback.password }
+            : remote;
+        const idx = this.state.students.findIndex((s) => s.id.toUpperCase() === candidateId);
+        if (idx >= 0) {
+          this.state.students[idx] = resolved;
+        } else {
+          this.state.students.push(resolved);
+        }
+        this.saveLocalState();
+        return resolved;
+      }
+    } catch {
+      // Fallback to local state if Firestore read times out or fails
+    }
+
+    return localMatch;
   }
 
   public addStudent(

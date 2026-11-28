@@ -120,10 +120,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       };
     }
 
-    const allStudents = dataService.getStudents();
-    const student = allStudents.find(
-      (s) => s.id.toUpperCase() === targetSchoolId || s.id.toUpperCase() === `DHS${targetSchoolId}`
-    );
+    const student = await dataService.fetchStudentForLogin(targetSchoolId);
 
     if (!student) {
       setIsLoading(false);
