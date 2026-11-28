@@ -5,16 +5,9 @@ import { initializeApp, getApps, FirebaseApp } from 'firebase/app';
 import {
   getFirestore,
   initializeFirestore,
-  persistentLocalCache,
-  persistentMultipleTabManager,
   Firestore,
   doc,
   getDocFromServer,
-  collection,
-  getDocs,
-  setDoc,
-  deleteDoc,
-  onSnapshot,
 } from 'firebase/firestore';
 import { getAuth, Auth } from 'firebase/auth';
 import firebaseConfig from '../../firebase-applet-config.json';
@@ -76,15 +69,12 @@ export const app: FirebaseApp = !getApps().length
   ? initializeApp(firebaseConfig)
   : getApps()[0];
 
-// CRITICAL: Initialize Firestore with persistent local cache and exact database ID for offline support
+// Initialize Firestore with exact database ID (online-only memory cache; offline opening disabled)
 let firestoreDb: Firestore;
 try {
   firestoreDb = initializeFirestore(
     app,
     {
-      localCache: persistentLocalCache({
-        tabManager: persistentMultipleTabManager(),
-      }),
       experimentalAutoDetectLongPolling: true,
     },
     firebaseConfig.firestoreDatabaseId

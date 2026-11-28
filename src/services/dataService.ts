@@ -57,6 +57,7 @@ class DataService {
   private firestoreSynced: boolean = false;
   private pendingQueue: OfflineQueueItem[] = [];
   private isOnline: boolean = typeof navigator !== 'undefined' ? navigator.onLine : true;
+  private isSyncingQueue: boolean = false;
 
   constructor() {
     this.state = this.loadState();
@@ -221,6 +222,11 @@ class DataService {
         }
       }
 
+      // Sync any leftover offline records/marks from a previous offline session
+      if ((typeof navigator === 'undefined' || navigator.onLine) && this.pendingQueue.length > 0) {
+        this.syncPendingOfflineQueue();
+      }
+
       // 1. Students Snapshot
       onSnapshot(
         collection(db, 'students'),
@@ -230,6 +236,15 @@ class DataService {
             snapshot.forEach((docSnap) => {
               remoteStudents.push(docSnap.data() as Student);
             });
+            // Preserve any locally queued offline students not yet uploaded
+            const pendingStudents = this.pendingQueue
+              .filter((q) => q.type === 'student' && q.data)
+              .map((q) => q.data as Student);
+            for (const ps of pendingStudents) {
+              const idx = remoteStudents.findIndex((s) => s.id === ps.id);
+              if (idx >= 0) remoteStudents[idx] = ps;
+              else remoteStudents.unshift(ps);
+            }
             this.state.students = remoteStudents;
             this.ensureNyashaMundaRecord(true);
             this.saveLocalState();
@@ -249,15 +264,32 @@ class DataService {
       onSnapshot(
         collection(db, 'marks'),
         (snapshot) => {
+          const pendingMarks = this.pendingQueue
+            .filter((q) => q.type === 'mark' && q.data)
+            .map((q) => q.data as Mark);
+
           if (!snapshot.empty) {
             const remoteMarks: Mark[] = [];
             snapshot.forEach((docSnap) => {
               remoteMarks.push(docSnap.data() as Mark);
             });
+            // Overlay pending offline marks so server snapshots never erase offline work before sync completes
+            for (const pm of pendingMarks) {
+              const idx = remoteMarks.findIndex(
+                (m) =>
+                  m.id === pm.id ||
+                  (m.studentId === pm.studentId &&
+                    m.subjectId === pm.subjectId &&
+                    m.term === pm.term &&
+                    m.academicYear === pm.academicYear)
+              );
+              if (idx >= 0) remoteMarks[idx] = pm;
+              else remoteMarks.push(pm);
+            }
             this.state.marks = remoteMarks;
             this.saveLocalState();
-          } else if (!snapshot.metadata.fromCache && this.state.marks.length > 0) {
-            this.state.marks = [];
+          } else if (!snapshot.metadata.fromCache && (this.state.marks.length > 0 || pendingMarks.length > 0)) {
+            this.state.marks = pendingMarks;
             this.saveLocalState();
           }
         },
@@ -575,6 +607,14 @@ class DataService {
     return this.pendingQueue.length;
   }
 
+  public getPendingMarkSyncCount(): number {
+    return this.pendingQueue.filter((q) => q.type === 'mark').length;
+  }
+
+  public isMarkPendingSync(markId: string): boolean {
+    return this.pendingQueue.some((q) => q.type === 'mark' && q.id === markId);
+  }
+
   public getPendingSyncQueue(): OfflineQueueItem[] {
     return [...this.pendingQueue];
   }
@@ -603,44 +643,68 @@ class DataService {
     this.notify();
   }
 
+  private removeFromOfflineQueue(id: string, type: OfflineQueueItem['type']) {
+    const before = this.pendingQueue.length;
+    this.pendingQueue = this.pendingQueue.filter((q) => !(q.id === id && q.type === type));
+    if (this.pendingQueue.length !== before) {
+      this.saveOfflineQueue();
+      this.notify();
+    }
+  }
+
   public async syncPendingOfflineQueue(): Promise<{ synced: number; failed: number }> {
+    if (this.isSyncingQueue) return { synced: 0, failed: 0 };
     if (this.pendingQueue.length === 0) return { synced: 0, failed: 0 };
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
       return { synced: 0, failed: this.pendingQueue.length };
     }
 
+    this.isSyncingQueue = true;
     let synced = 0;
     let failed = 0;
+    let syncedMarks = 0;
     const remaining: OfflineQueueItem[] = [];
 
-    for (const item of this.pendingQueue) {
-      try {
-        if (item.type === 'student') {
-          await setDoc(doc(db, 'students', item.id), item.data);
-        } else if (item.type === 'mark') {
-          await setDoc(doc(db, 'marks', item.id), item.data);
-        } else if (item.type === 'class') {
-          await setDoc(doc(db, 'classes', item.id), item.data);
+    try {
+      const snapshotQueue = [...this.pendingQueue];
+      for (const item of snapshotQueue) {
+        try {
+          if (item.type === 'student') {
+            await setDoc(doc(db, 'students', item.id), item.data);
+          } else if (item.type === 'mark') {
+            await setDoc(doc(db, 'marks', item.id), item.data);
+            syncedMarks++;
+          } else if (item.type === 'class') {
+            await setDoc(doc(db, 'classes', item.id), item.data);
+          }
+          synced++;
+        } catch (err) {
+          console.warn(`Failed to sync queued item ${item.id}:`, err);
+          remaining.push(item);
+          failed++;
         }
-        synced++;
-      } catch (err) {
-        console.warn(`Failed to sync queued item ${item.id}:`, err);
-        remaining.push(item);
-        failed++;
       }
-    }
 
-    this.pendingQueue = remaining;
-    this.saveOfflineQueue();
+      // Preserve any new items enqueued while async sync was in-flight
+      const processedKeys = new Set(snapshotQueue.map((q) => `${q.type}:${q.id}`));
+      const newlyAdded = this.pendingQueue.filter((q) => !processedKeys.has(`${q.type}:${q.id}`));
+      this.pendingQueue = [...remaining, ...newlyAdded];
+      this.saveOfflineQueue();
 
-    if (synced > 0) {
-      this.logActivity({
-        user: 'Auto-Sync Service',
-        role: 'admin',
-        action: `Offline student records synced to Cloud Firestore`,
-        details: `Successfully uploaded ${synced} queued offline record(s) to cloud database`,
-      });
-      this.notify();
+      if (synced > 0) {
+        this.logActivity({
+          user: 'Auto-Sync Service',
+          role: 'teacher',
+          action:
+            syncedMarks > 0
+              ? `Offline marks & records synced to Cloud Firestore`
+              : `Offline student records synced to Cloud Firestore`,
+          details: `Successfully uploaded ${synced} queued offline item(s) to cloud database`,
+        });
+        this.notify();
+      }
+    } finally {
+      this.isSyncingQueue = false;
     }
 
     return { synced, failed };
@@ -1052,7 +1116,7 @@ class DataService {
       teacherId: string;
       teacherName: string;
     }
-  ): { success: boolean; savedCount: number; errors: string[] } {
+  ): { success: boolean; savedCount: number; errors: string[]; queuedOffline: boolean } {
     const errors: string[] = [];
     let savedCount = 0;
 
@@ -1061,7 +1125,10 @@ class DataService {
     const schoolClass = this.getClassById(context.classId);
     const className = schoolClass ? schoolClass.name : context.classId;
 
+    const currentlyOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
+    this.isOnline = currentlyOnline;
     const now = new Date().toISOString();
+    const sanitizeIdPart = (val: string) => val.replace(/[^a-zA-Z0-9_-]/g, '');
 
     for (const item of items) {
       if (typeof item.mark !== 'number' || isNaN(item.mark) || item.mark < 0 || item.mark > 100) {
@@ -1102,8 +1169,9 @@ class DataService {
         };
         targetMark = this.state.marks[existingIdx];
       } else {
+        const deterministicId = `mark-${sanitizeIdPart(student.id)}-${sanitizeIdPart(context.subjectId)}-${sanitizeIdPart(context.term)}-${sanitizeIdPart(context.academicYear)}`.slice(0, 64);
         const newMark: Mark = {
-          id: `mark-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+          id: deterministicId,
           studentId: student.id,
           studentName: student.name,
           surname: student.surname,
@@ -1126,10 +1194,28 @@ class DataService {
         targetMark = newMark;
       }
 
-      // Sync individual mark to Firestore
-      setDoc(doc(db, 'marks', targetMark.id), targetMark).catch((err) => {
-        console.warn('Firestore mark sync note:', err);
-      });
+      const queueItem: OfflineQueueItem = {
+        id: targetMark.id,
+        type: 'mark',
+        name: `${student.name} ${student.surname} • ${subjectName} (${markValue}%)`,
+        data: targetMark,
+        timestamp: now,
+      };
+
+      if (!currentlyOnline) {
+        // Offline mode: persist in local offline queue for automatic cloud sync when online
+        this.enqueueOfflineItem(queueItem);
+      } else {
+        // Online mode: sync to Cloud Firestore with offline queue fallback on failure
+        setDoc(doc(db, 'marks', targetMark.id), targetMark)
+          .then(() => {
+            this.removeFromOfflineQueue(targetMark.id, 'mark');
+          })
+          .catch((err) => {
+            console.warn('Firestore mark sync note, queuing for offline sync:', err);
+            this.enqueueOfflineItem(queueItem);
+          });
+      }
 
       savedCount++;
     }
@@ -1142,7 +1228,7 @@ class DataService {
         user: context.teacherName,
         role: 'teacher',
         action: `Marks updated - ${className}`,
-        details: `${subjectName} • ${context.term} marks entered for ${savedCount} students`,
+        details: `${subjectName} • ${context.term} marks entered for ${savedCount} students${!currentlyOnline ? ' (Offline Mode - Queued for sync)' : ''}`,
       });
       this.saveLocalState();
     }
@@ -1151,6 +1237,7 @@ class DataService {
       success: errors.length === 0,
       savedCount,
       errors,
+      queuedOffline: !currentlyOnline,
     };
   }
 
@@ -1198,19 +1285,41 @@ class DataService {
   public updateMarkStatus(markId: string, status: MarkStatus, authorName = 'Administrator'): boolean {
     const mark = this.state.marks.find((m) => m.id === markId);
     if (!mark) return false;
+    const now = new Date().toISOString();
     mark.status = status;
-    mark.updatedAt = new Date().toISOString();
+    mark.updatedAt = now;
+
+    const currentlyOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
+    this.isOnline = currentlyOnline;
+
     this.logActivity({
       user: authorName,
       role: 'admin',
       action: `Mark status changed to ${status}`,
-      details: `${mark.studentName} ${mark.surname} • ${mark.subjectName}`,
+      details: `${mark.studentName} ${mark.surname} • ${mark.subjectName}${!currentlyOnline ? ' (Offline Mode - Queued for sync)' : ''}`,
     });
     this.saveLocalState();
 
-    setDoc(doc(db, 'marks', markId), mark).catch((err) => {
-      console.warn('Firestore status write note:', err);
-    });
+    const queueItem: OfflineQueueItem = {
+      id: mark.id,
+      type: 'mark',
+      name: `${mark.studentName} ${mark.surname} • ${mark.subjectName} (${mark.percentage}%)`,
+      data: mark,
+      timestamp: now,
+    };
+
+    if (!currentlyOnline) {
+      this.enqueueOfflineItem(queueItem);
+    } else {
+      setDoc(doc(db, 'marks', markId), mark)
+        .then(() => {
+          this.removeFromOfflineQueue(markId, 'mark');
+        })
+        .catch((err) => {
+          console.warn('Firestore status write note, queuing for offline sync:', err);
+          this.enqueueOfflineItem(queueItem);
+        });
+    }
 
     return true;
   }

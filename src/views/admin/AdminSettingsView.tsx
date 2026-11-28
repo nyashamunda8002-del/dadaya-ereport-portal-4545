@@ -358,7 +358,7 @@ export const AdminSettingsView: React.FC = () => {
         </div>
 
         <p className="text-xs text-slate-600 leading-relaxed font-sans">
-          The Dadaya High School portal is Progressive Web App (PWA) and offline-enabled. When internet connectivity is unavailable, students can continue enrolling without disruption. Records are saved locally in persistent offline storage (IndexedDB & LocalStorage) with assigned candidate numbers and will automatically upload to Cloud Firestore as soon as internet reconnects.
+          The Dadaya High School portal is Progressive Web App (PWA) and offline-enabled. When internet connectivity is unavailable, teachers can continue entering marks and administrators can enroll students without disruption. Records are saved locally in persistent offline storage (IndexedDB &amp; LocalStorage) and will automatically upload to Cloud Firestore as soon as internet reconnects.
         </p>
 
         <div className="bg-slate-50 rounded-xl p-4 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4 font-mono text-xs">
@@ -371,8 +371,8 @@ export const AdminSettingsView: React.FC = () => {
             </div>
             <div className="text-[11px] text-slate-500 font-sans">
               {pendingSyncCount === 0
-                ? 'All student enrollments and system records are fully synced with the cloud.'
-                : `${pendingSyncCount} student record(s) queued on this machine awaiting cloud sync.`}
+                ? 'All entered marks, student enrollments, and system records are fully synced with the cloud.'
+                : `${pendingSyncCount} mark/enrollment record(s) queued on this machine awaiting cloud sync.`}
             </div>
           </div>
 

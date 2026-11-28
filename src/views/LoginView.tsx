@@ -230,8 +230,8 @@ export const LoginView: React.FC = () => {
                   </span>
                   <span className="text-[11px] text-amber-800">
                     {isOnline
-                      ? `${pendingSyncCount} enrollment(s) waiting to upload.`
-                      : 'Records saved locally and will auto-sync.'}
+                      ? `${pendingSyncCount} offline record(s) waiting to upload.`
+                      : 'Marks & enrollments saved locally and will auto-sync.'}
                   </span>
                 </div>
               </div>

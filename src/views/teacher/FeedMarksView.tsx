@@ -6,8 +6,10 @@ import {
   Save,
   CheckCircle2,
   AlertCircle,
-  Edit2,
   Send,
+  WifiOff,
+  RefreshCw,
+  CloudOff,
 } from 'lucide-react';
 
 interface FeedMarksViewProps {
@@ -21,10 +23,36 @@ export const FeedMarksView: React.FC<FeedMarksViewProps> = ({
 }) => {
   const { currentTeacher, currentUser } = useAuth();
   const [, setRefreshCount] = useState(0);
+  const [isOnline, setIsOnline] = useState<boolean>(() => dataService.getIsOnline());
+  const [pendingMarkCount, setPendingMarkCount] = useState<number>(() =>
+    dataService.getPendingMarkSyncCount()
+  );
+  const [isSyncingQueue, setIsSyncingQueue] = useState(false);
 
   useEffect(() => {
-    return dataService.subscribe(() => setRefreshCount((c) => c + 1));
+    return dataService.subscribe(() => {
+      setRefreshCount((c) => c + 1);
+      setIsOnline(dataService.getIsOnline());
+      setPendingMarkCount(dataService.getPendingMarkSyncCount());
+    });
   }, []);
+
+  const handleSyncOfflineMarks = async () => {
+    setIsSyncingQueue(true);
+    const res = await dataService.syncPendingOfflineQueue();
+    setIsSyncingQueue(false);
+    if (res.synced > 0) {
+      setFeedback({
+        type: 'success',
+        message: `Synchronized ${res.synced} offline record(s) to Cloud Firestore successfully.`,
+      });
+    } else if (res.failed > 0) {
+      setFeedback({
+        type: 'error',
+        message: 'Could not reach Cloud Firestore yet. Marks remain safely saved locally on this device.',
+      });
+    }
+  };
 
   const settings = dataService.getSettings();
   const classes = dataService.getClasses();
@@ -66,6 +94,7 @@ export const FeedMarksView: React.FC<FeedMarksViewProps> = ({
   });
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [autoSaveState, setAutoSaveState] = useState<'idle' | 'saving' | 'saved'>('idle');
+  const [savedOffline, setSavedOffline] = useState(false);
   const [lastSavedTime, setLastSavedTime] = useState<string | null>(null);
   const debounceTimerRef = useRef<NodeJS.Timeout | null>(null);
 
@@ -131,6 +160,7 @@ export const FeedMarksView: React.FC<FeedMarksViewProps> = ({
 
     if (result.success) {
       setAutoSaveState('saved');
+      setSavedOffline(result.queuedOffline);
       setLastSavedTime(
         new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
       );
@@ -251,10 +281,13 @@ export const FeedMarksView: React.FC<FeedMarksViewProps> = ({
 
       setFeedback({
         type: 'success',
-        message:
-          targetStatus === 'Submitted'
-            ? `Marks successfully submitted to Administration for ${result.savedCount} students.`
-            : `Marks saved successfully. Total recorded: ${result.savedCount} students.`,
+        message: result.queuedOffline
+          ? targetStatus === 'Submitted'
+            ? `Saved offline for ${result.savedCount} student(s) (marked for verification). Marks are stored on this device and will auto-sync when online.`
+            : `Marks saved locally in Offline Mode for ${result.savedCount} student(s). They will automatically sync to Cloud Firestore when internet reconnects.`
+          : targetStatus === 'Submitted'
+          ? `Marks successfully submitted to Administration for ${result.savedCount} students.`
+          : `Marks saved successfully. Total recorded: ${result.savedCount} students.`,
       });
     } else {
       setFeedback({
@@ -276,8 +309,14 @@ export const FeedMarksView: React.FC<FeedMarksViewProps> = ({
           </p>
         </div>
 
-        {/* Live Auto-Save Status Indicator */}
-        <div className="flex items-center gap-2">
+        {/* Live Auto-Save & Offline Sync Status Indicator */}
+        <div className="flex flex-wrap items-center gap-2">
+          {!isOnline && (
+            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-amber-50 text-amber-800 text-xs font-bold border border-amber-200 shadow-2xs">
+              <WifiOff className="w-3.5 h-3.5 text-amber-600" />
+              Offline Entry Active
+            </span>
+          )}
           {autoSaveState === 'saving' && (
             <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-blue-50 text-[#1557B0] text-xs font-bold animate-pulse border border-blue-200 shadow-2xs">
               <span className="w-2 h-2 rounded-full bg-[#1557B0] animate-ping" />
@@ -285,19 +324,68 @@ export const FeedMarksView: React.FC<FeedMarksViewProps> = ({
             </span>
           )}
           {autoSaveState === 'saved' && (
-            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-50 text-emerald-700 text-xs font-bold border border-emerald-200 shadow-2xs animate-in fade-in">
-              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-              Marks auto-saved {lastSavedTime ? `at ${lastSavedTime}` : 'live'}
+            <span
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold border shadow-2xs animate-in fade-in ${
+                savedOffline || !isOnline
+                  ? 'bg-amber-50 text-amber-800 border-amber-200'
+                  : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+              }`}
+            >
+              {savedOffline || !isOnline ? (
+                <CloudOff className="w-3.5 h-3.5 text-amber-600" />
+              ) : (
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+              )}
+              {savedOffline || !isOnline
+                ? `Saved locally (Offline)${lastSavedTime ? ` at ${lastSavedTime}` : ''}`
+                : `Marks auto-saved ${lastSavedTime ? `at ${lastSavedTime}` : 'live'}`}
             </span>
           )}
           {autoSaveState === 'idle' && (
             <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-100 text-slate-600 text-xs font-medium border border-slate-200">
               <CheckCircle2 className="w-3.5 h-3.5 text-slate-400" />
-              Auto-save active
+              {isOnline ? 'Auto-save active' : 'Offline auto-save ready'}
             </span>
           )}
         </div>
       </div>
+
+      {/* Offline / Pending Sync Banner */}
+      {(!isOnline || pendingMarkCount > 0) && (
+        <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+          <div className="flex items-start sm:items-center gap-2.5">
+            <WifiOff className="w-4 h-4 text-amber-700 shrink-0 mt-0.5 sm:mt-0" />
+            <div>
+              <span className="font-bold block">
+                {isOnline
+                  ? `${pendingMarkCount} Offline Mark${pendingMarkCount === 1 ? '' : 's'} Ready to Sync`
+                  : 'Offline Marks Entry Enabled'}
+              </span>
+              <span className="text-[11px] text-amber-800">
+                {isOnline
+                  ? 'You are back online. Click Sync Marks Now or let background sync finish uploading your offline entries.'
+                  : `You can keep entering and saving marks without internet. ${
+                      pendingMarkCount > 0
+                        ? `${pendingMarkCount} mark record${pendingMarkCount === 1 ? '' : 's'} queued on this device`
+                        : 'Marks are saved locally'
+                    } and will automatically upload to Cloud Firestore when connected.`}
+              </span>
+            </div>
+          </div>
+
+          {isOnline && pendingMarkCount > 0 && (
+            <button
+              type="button"
+              onClick={handleSyncOfflineMarks}
+              disabled={isSyncingQueue}
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 bg-amber-800 hover:bg-amber-900 text-white rounded-xl text-xs font-bold transition-colors shrink-0 cursor-pointer disabled:opacity-60"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isSyncingQueue ? 'animate-spin' : ''}`} />
+              <span>{isSyncingQueue ? 'Syncing...' : 'Sync Marks Now'}</span>
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Filter Dropdowns */}
       <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs">

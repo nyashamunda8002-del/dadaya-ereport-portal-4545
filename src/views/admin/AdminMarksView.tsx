@@ -9,6 +9,8 @@ import {
   X,
   Trash2,
   AlertTriangle,
+  WifiOff,
+  RefreshCw,
 } from 'lucide-react';
 
 export const AdminMarksView: React.FC = () => {
@@ -38,10 +40,37 @@ export const AdminMarksView: React.FC = () => {
   const [isClearModalOpen, setIsClearModalOpen] = useState(false);
   const [isClearing, setIsClearing] = useState(false);
   const [, setRefreshCount] = useState(0);
+  const [isOnline, setIsOnline] = useState<boolean>(() => dataService.getIsOnline());
+  const [pendingMarkCount, setPendingMarkCount] = useState<number>(() =>
+    dataService.getPendingMarkSyncCount()
+  );
+  const [isSyncingQueue, setIsSyncingQueue] = useState(false);
 
   useEffect(() => {
-    return dataService.subscribe(() => setRefreshCount((c) => c + 1));
+    return dataService.subscribe(() => {
+      setRefreshCount((c) => c + 1);
+      setIsOnline(dataService.getIsOnline());
+      setPendingMarkCount(dataService.getPendingMarkSyncCount());
+    });
   }, []);
+
+  const handleSyncOfflineMarks = async () => {
+    setIsSyncingQueue(true);
+    const res = await dataService.syncPendingOfflineQueue();
+    setIsSyncingQueue(false);
+    if (res.synced > 0) {
+      setNotification({
+        type: 'success',
+        message: `Synchronized ${res.synced} offline mark/record item(s) to Cloud Firestore.`,
+      });
+    } else if (res.failed > 0) {
+      setNotification({
+        type: 'error',
+        message: 'Could not reach Cloud Firestore yet. Marks remain safely stored locally.',
+      });
+    }
+    setTimeout(() => setNotification(null), 4000);
+  };
 
   const marks = dataService.getMarks({
     classId: selectedClass,
@@ -103,7 +132,7 @@ export const AdminMarksView: React.FC = () => {
       return;
     }
 
-    dataService.saveMarksBatch(
+    const res = dataService.saveMarksBatch(
       [{ studentId: editingMark.studentId, mark: Math.round(num), status: 'Approved' }],
       {
         classId: editingMark.classId,
@@ -116,8 +145,13 @@ export const AdminMarksView: React.FC = () => {
     );
 
     setEditingMark(null);
-    setNotification({ type: 'success', message: 'Mark corrected, persisted, and approved.' });
-    setTimeout(() => setNotification(null), 3000);
+    setNotification({
+      type: 'success',
+      message: res.queuedOffline
+        ? 'Mark corrected and approved locally (Offline Mode). Will auto-sync when online.'
+        : 'Mark corrected, persisted, and approved.',
+    });
+    setTimeout(() => setNotification(null), 3500);
   };
 
   return (
@@ -151,6 +185,37 @@ export const AdminMarksView: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {(!isOnline || pendingMarkCount > 0) && (
+        <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+          <div className="flex items-start sm:items-center gap-2.5">
+            <WifiOff className="w-4 h-4 text-amber-700 shrink-0 mt-0.5 sm:mt-0" />
+            <div>
+              <span className="font-bold block">
+                {isOnline
+                  ? `${pendingMarkCount} Offline Mark${pendingMarkCount === 1 ? '' : 's'} Pending Cloud Sync`
+                  : 'Offline Mode Active — Local Marks Ledger'}
+              </span>
+              <span className="text-[11px] text-amber-800">
+                {isOnline
+                  ? 'Marks edited or entered offline are ready to upload to Cloud Firestore.'
+                  : 'Mark edits and approvals are saved locally and queued for automatic sync when internet reconnects.'}
+              </span>
+            </div>
+          </div>
+          {isOnline && pendingMarkCount > 0 && (
+            <button
+              type="button"
+              onClick={handleSyncOfflineMarks}
+              disabled={isSyncingQueue}
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 bg-amber-800 hover:bg-amber-900 text-white rounded-xl text-xs font-bold transition-colors shrink-0 cursor-pointer disabled:opacity-60"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isSyncingQueue ? 'animate-spin' : ''}`} />
+              <span>{isSyncingQueue ? 'Syncing...' : 'Sync Marks Now'}</span>
+            </button>
+          )}
+        </div>
+      )}
 
       {notification && (
         <div

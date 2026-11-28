@@ -86,6 +86,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     password?: string;
     studentId?: string;
   }): Promise<{ success: boolean; error?: string }> => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      return {
+        success: false,
+        error: 'Internet connection required. Offline access is disabled for this portal.',
+      };
+    }
     setIsLoading(true);
     await new Promise((r) => setTimeout(r, 400)); // Smooth realistic loading
 
@@ -194,6 +200,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     address?: string;
     autoLogin?: boolean;
   }): Promise<{ success: boolean; error?: string; student?: Student }> => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      return {
+        success: false,
+        error: 'Internet connection required. Offline access is disabled for this portal.',
+      };
+    }
     setIsLoading(true);
     await new Promise((r) => setTimeout(r, 450));
 
@@ -267,6 +279,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const loginAsTeacher = async (email: string, password: string): Promise<{ success: boolean; error?: string }> => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      return {
+        success: false,
+        error: 'Internet connection required. Offline access is disabled for this portal.',
+      };
+    }
     setIsLoading(true);
     await new Promise((r) => setTimeout(r, 450));
 
@@ -336,6 +354,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const loginAsAdmin = async (email: string, password: string): Promise<{ success: boolean; error?: string }> => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      return {
+        success: false,
+        error: 'Internet connection required. Offline access is disabled for this portal.',
+      };
+    }
     setIsLoading(true);
     await new Promise((r) => setTimeout(r, 450));
 
