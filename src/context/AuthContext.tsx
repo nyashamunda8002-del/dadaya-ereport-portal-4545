@@ -108,7 +108,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setIsLoading(false);
       return {
         success: false,
-        error: 'Please enter your candidate School ID (e.g. DHS5301).',
+        error: 'Please enter your candidate School ID (e.g. DHS301).',
       };
     }
 

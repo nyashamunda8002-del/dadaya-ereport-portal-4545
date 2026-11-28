@@ -33,7 +33,7 @@ import {
 const STORAGE_KEY = 'dadaya_portal_db_v6_lowersix_streams';
 const OFFLINE_QUEUE_KEY = 'dadaya_offline_enrollment_queue_v1';
 const MARKS_PURGE_KEY = 'dadaya_marks_cleared_20261127_v1';
-const LOWER6_EXCLUSIVE_REPLACE_KEY = 'dadaya_lower6_exclusive_20261128_v4';
+const LOWER6_EXCLUSIVE_REPLACE_KEY = 'dadaya_lower6_exclusive_20261128_v5';
 
 export interface OfflineQueueItem {
   id: string;
@@ -272,10 +272,14 @@ class DataService {
           this.purgeRemoteMarksCollection(),
         ]);
 
-        await Promise.all([
-          ...initialStudents.map((st) => setDoc(doc(db, 'students', st.id), st)),
-          ...this.state.classes.map((c) => setDoc(doc(db, 'classes', c.id), c)),
-        ]);
+        for (let i = 0; i < initialStudents.length; i += 15) {
+          const chunk = initialStudents.slice(i, i + 15);
+          await Promise.all(chunk.map((st) => setDoc(doc(db, 'students', st.id), st)));
+        }
+        for (let i = 0; i < this.state.classes.length; i += 10) {
+          const chunk = this.state.classes.slice(i, i + 10);
+          await Promise.all(chunk.map((c) => setDoc(doc(db, 'classes', c.id), c)));
+        }
 
         if (typeof localStorage !== 'undefined') {
           localStorage.setItem(LOWER6_EXCLUSIVE_REPLACE_KEY, 'done');
@@ -505,8 +509,14 @@ class DataService {
 
     const localMatch = this.getStudentById(candidateId);
     try {
-      const snap = await getDoc(doc(db, 'students', candidateId));
-      if (snap.exists()) {
+      const timeoutPromise = new Promise<null>((resolve) =>
+        setTimeout(() => resolve(null), 1500)
+      );
+      const snap = await Promise.race([
+        getDoc(doc(db, 'students', candidateId)),
+        timeoutPromise,
+      ]);
+      if (snap && snap.exists()) {
         const remote = snap.data() as Student;
         const pdfFallback = initialStudents.find((s) => s.id.toUpperCase() === candidateId);
         const resolved: Student =

@@ -14,8 +14,8 @@ export const GundaDigitalsFloatingBadge: React.FC = () => {
         type="button"
         onClick={() => setIsOpen(true)}
         className="no-print fixed bottom-3 right-3 sm:bottom-5 sm:right-5 z-30 flex items-center gap-2.5 sm:gap-3 pl-1.5 sm:pl-2 pr-3 sm:pr-4 py-1.5 sm:py-2 bg-white/95 hover:bg-white text-slate-800 rounded-full shadow-xl hover:shadow-2xl border-2 border-slate-200/90 backdrop-blur-md transition-all duration-200 hover:scale-105 active:scale-95 cursor-pointer group"
-        title="Official Development Credit · Gunda Digitals"
-        aria-label="Gunda Digitals"
+        title="Nyasha Munda · Gunda Digitals"
+        aria-label="Nyasha Munda · Gunda Digitals"
       >
         {/* Enlarged, Easily Identified Logo Container */}
         <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-full overflow-hidden flex items-center justify-center bg-[#0d121d] shrink-0 border-2 border-[#1557B0]/30 shadow-md group-hover:border-[#1557B0] transition-colors p-1">
@@ -29,8 +29,8 @@ export const GundaDigitalsFloatingBadge: React.FC = () => {
           <span className="text-xs sm:text-sm font-black tracking-tight text-[#082B63] group-hover:text-[#1557B0] transition-colors leading-tight">
             Gunda Digitals
           </span>
-          <span className="text-[10px] text-slate-400 font-semibold tracking-wide">
-            Portal Developer
+          <span className="text-[10px] text-slate-500 font-semibold tracking-wide">
+            Nyasha Munda
           </span>
         </div>
       </button>

@@ -74,7 +74,7 @@ export const LoginView: React.FC = () => {
 
     const cleanNum = studentForm.schoolId.trim().replace(/^DHS/i, '');
     if (!cleanNum) {
-      setErrorMsg('Please enter your candidate number after DHS (e.g. 5301 for DHS5301).');
+      setErrorMsg('Please enter your candidate number after DHS (e.g. 301 for DHS301).');
       return;
     }
 
@@ -395,7 +395,7 @@ export const LoginView: React.FC = () => {
                     type="text"
                     inputMode="numeric"
                     required
-                    placeholder="5301"
+                    placeholder="301"
                     value={studentForm.schoolId}
                     onChange={(e) => {
                       const clean = e.target.value.toUpperCase().replace(/^DHS/i, '').replace(/\s+/g, '');
@@ -404,7 +404,7 @@ export const LoginView: React.FC = () => {
                     className="flex-1 pr-4 py-3 text-sm bg-transparent text-slate-900 focus:outline-hidden font-mono tracking-wider uppercase"
                   />
                 </div>
-                <p className="text-[11px] text-slate-400 mt-1">Enter your candidate number only (e.g. 5101, 5201, or 5301)</p>
+                <p className="text-[11px] text-slate-400 mt-1">Enter your candidate number only (e.g. 101, 201, or 301)</p>
               </div>
 
               <div>
@@ -466,8 +466,11 @@ export const LoginView: React.FC = () => {
       </main>
 
       {/* 4. Subtle Clean Footer */}
-      <footer className="relative z-10 w-full py-4 text-center text-xs text-white/80 font-medium tracking-wide drop-shadow-md">
-        © 2026 Dadaya High School • Education for Life • Imfundo Yempilo • Dzidzo Youpenyu
+      <footer className="relative z-10 w-full py-4 px-4 text-center text-xs text-white/85 font-medium tracking-wide drop-shadow-md space-y-1">
+        <div>© 2026 Dadaya High School • Education for Life • Imfundo Yempilo • Dzidzo Youpenyu</div>
+        <div className="text-[11px] text-blue-200/90 font-semibold">
+          Nyasha Munda · Gunda Digitals
+        </div>
       </footer>
 
       {/* Forgot Password Modal */}

@@ -180,6 +180,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <p className="text-[9.5px] text-blue-200/80 mt-0.5">
               All Rights Reserved.
             </p>
+            <p className="text-[9.5px] text-blue-100/90 font-semibold mt-1">
+              Nyasha Munda · Gunda Digitals
+            </p>
           </div>
         </div>
       </aside>

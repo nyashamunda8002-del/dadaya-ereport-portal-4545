@@ -2,20 +2,12 @@ import React, { useEffect, useState, useRef } from 'react';
 import { ReportCard } from '../types';
 import { DADAYA_REAL_LOGO_URL } from './DadayaLogo';
 import {
-  Printer,
   X,
-  CheckCircle,
-  Award,
   LogOut,
   Download,
   Bookmark,
   CheckCircle2,
   AlertCircle,
-  Maximize2,
-  Minimize2,
-  ZoomIn,
-  ZoomOut,
-  RotateCcw,
 } from 'lucide-react';
 import dataService from '../services/dataService';
 import { downloadReportCardPDF } from '../services/pdfReportService';
@@ -33,7 +25,6 @@ export const ReportCardModal: React.FC<ReportCardModalProps> = ({
 }) => {
   const [isDownloading, setIsDownloading] = useState(false);
   const [scale, setScale] = useState(1);
-  const [fitScale, setFitScale] = useState(1);
   const [isAutoFit, setIsAutoFit] = useState(true);
   const [docHeight, setDocHeight] = useState(980);
 
@@ -73,7 +64,6 @@ export const ReportCardModal: React.FC<ReportCardModalProps> = ({
 
     const update = () => {
       const fScale = calculateFitScale();
-      setFitScale(fScale);
       if (isAutoFit) {
         setScale(fScale);
       }
@@ -156,32 +146,6 @@ export const ReportCardModal: React.FC<ReportCardModalProps> = ({
     };
   }, [isOpen]);
 
-  // Zoom control handlers
-  const handleZoomIn = () => {
-    setIsAutoFit(false);
-    setScale((prev) => Math.min(2.5, +(prev * 1.2).toFixed(2)));
-  };
-
-  const handleZoomOut = () => {
-    setIsAutoFit(false);
-    setScale((prev) => Math.max(0.25, +(prev * 0.83).toFixed(2)));
-  };
-
-  const handleResetToFit = () => {
-    setIsAutoFit(true);
-    const fScale = calculateFitScale();
-    setFitScale(fScale);
-    setScale(fScale);
-  };
-
-  const handleZoom100 = () => {
-    if (Math.abs(scale - 1) < 0.05) {
-      handleResetToFit();
-    } else {
-      setIsAutoFit(false);
-      setScale(1);
-    }
-  };
 
   // Handle ESC key
   useEffect(() => {
@@ -207,9 +171,6 @@ export const ReportCardModal: React.FC<ReportCardModalProps> = ({
 
   const settings = dataService.getSettings();
 
-  const handlePrint = () => {
-    window.print();
-  };
 
   const handleDownloadPDF = async () => {
     setIsDownloading(true);
@@ -251,53 +212,8 @@ export const ReportCardModal: React.FC<ReportCardModalProps> = ({
           </div>
         </div>
 
-        {/* Right Action Buttons matching screenshot + Zoom Controls */}
+        {/* Right Action Buttons */}
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-          {/* Zoom controls cluster in top toolbar */}
-          <div className="hidden sm:flex items-center bg-blue-950/60 rounded-xl p-0.5 border border-blue-400/30">
-            <button
-              type="button"
-              onClick={handleZoomOut}
-              className="p-1.5 hover:bg-blue-800 text-blue-200 hover:text-white rounded-lg transition-colors cursor-pointer"
-              title="Zoom Out (-)"
-              aria-label="Zoom Out"
-            >
-              <ZoomOut className="w-3.5 h-3.5" />
-            </button>
-
-            <button
-              type="button"
-              onClick={handleZoom100}
-              className="px-2 py-1 text-[11px] font-mono font-bold text-white hover:text-blue-200 transition-colors cursor-pointer"
-              title="Click to toggle 100% / Auto-Fit"
-            >
-              {Math.round(scale * 100)}%
-            </button>
-
-            <button
-              type="button"
-              onClick={handleZoomIn}
-              className="p-1.5 hover:bg-blue-800 text-blue-200 hover:text-white rounded-lg transition-colors cursor-pointer"
-              title="Zoom In (+)"
-              aria-label="Zoom In"
-            >
-              <ZoomIn className="w-3.5 h-3.5" />
-            </button>
-
-            <button
-              type="button"
-              onClick={handleResetToFit}
-              className={`flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                isAutoFit
-                  ? 'bg-[#1557B0] text-white shadow-xs'
-                  : 'text-blue-200 hover:bg-blue-800 hover:text-white'
-              }`}
-              title="Auto-Fit to Screen"
-            >
-              <Maximize2 className="w-3 h-3" />
-              <span>Fit</span>
-            </button>
-          </div>
 
           {/* Download PDF Button */}
           <button
@@ -312,16 +228,6 @@ export const ReportCardModal: React.FC<ReportCardModalProps> = ({
             <span className="sm:hidden">PDF</span>
           </button>
 
-          {/* Print Button */}
-          <button
-            type="button"
-            onClick={handlePrint}
-            className="flex items-center gap-1.5 px-3 sm:px-4 py-2 bg-[#0E3D7D] hover:bg-blue-800 text-white border border-blue-400/40 rounded-xl text-xs font-bold shadow-xs transition-all cursor-pointer active:scale-95"
-            title="Print report card"
-          >
-            <Printer className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-            <span className="hidden sm:inline">Print</span>
-          </button>
 
           {/* Red Exit Button matching screenshot */}
           <button
@@ -603,53 +509,7 @@ export const ReportCardModal: React.FC<ReportCardModalProps> = ({
         </div>
       </div>
 
-      {/* Floating Zoom Controller Dock (Instant access on mobile & desktop) */}
-      <div className="no-print fixed bottom-4 left-1/2 -translate-x-1/2 z-40 flex items-center gap-1.5 px-3 py-1.5 bg-[#082B63]/90 hover:bg-[#082B63] text-white rounded-full shadow-2xl border border-blue-400/40 backdrop-blur-md transition-all select-none">
-        <button
-          type="button"
-          onClick={handleZoomOut}
-          className="p-1.5 rounded-full hover:bg-blue-800 text-blue-200 hover:text-white transition-colors cursor-pointer"
-          title="Zoom Out (-)"
-          aria-label="Zoom Out"
-        >
-          <ZoomOut className="w-4 h-4" />
-        </button>
 
-        <button
-          type="button"
-          onClick={handleZoom100}
-          className="px-2.5 py-1 text-xs font-mono font-bold text-white hover:text-blue-200 transition-colors cursor-pointer"
-          title="Click to toggle 100% / Auto-Fit"
-        >
-          {Math.round(scale * 100)}%
-        </button>
-
-        <button
-          type="button"
-          onClick={handleZoomIn}
-          className="p-1.5 rounded-full hover:bg-blue-800 text-blue-200 hover:text-white transition-colors cursor-pointer"
-          title="Zoom In (+)"
-          aria-label="Zoom In"
-        >
-          <ZoomIn className="w-4 h-4" />
-        </button>
-
-        <div className="w-[1px] h-4 bg-blue-400/30 mx-0.5" />
-
-        <button
-          type="button"
-          onClick={handleResetToFit}
-          className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold transition-all cursor-pointer ${
-            isAutoFit
-              ? 'bg-[#1557B0] text-white shadow-xs'
-              : 'text-blue-200 hover:bg-blue-800 hover:text-white'
-          }`}
-          title="Reset to Fit Screen"
-        >
-          <Maximize2 className="w-3.5 h-3.5" />
-          <span>Fit Screen</span>
-        </button>
-      </div>
     </div>
   );
 };

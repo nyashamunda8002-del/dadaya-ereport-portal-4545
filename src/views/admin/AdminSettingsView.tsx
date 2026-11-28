@@ -358,7 +358,7 @@ export const AdminSettingsView: React.FC = () => {
         </div>
 
         <p className="text-xs text-slate-600 leading-relaxed font-sans">
-          The Dadaya High School portal is Progressive Web App (PWA) and offline-enabled. When internet connectivity is unavailable, teachers can continue entering marks and administrators can enroll students without disruption. Records are saved locally in persistent offline storage (IndexedDB &amp; LocalStorage) and will automatically upload to Cloud Firestore as soon as internet reconnects.
+          The Dadaya High School E-Report Portal is a standard web portal with local browser storage backup and Cloud Firestore synchronization. Records entered are stored locally and synchronized automatically to Cloud Firestore when connected.
         </p>
 
         <div className="bg-slate-50 rounded-xl p-4 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4 font-mono text-xs">
