@@ -32,7 +32,7 @@ import {
 const STORAGE_KEY = 'dadaya_portal_db_v6_lowersix_streams';
 const OFFLINE_QUEUE_KEY = 'dadaya_offline_enrollment_queue_v1';
 const MARKS_PURGE_KEY = 'dadaya_marks_cleared_20261127_v1';
-const LOWER6_REGISTER_SEED_KEY = 'dadaya_lower6_register_20261128_v1';
+const STUDENTS_RESET_KEY = 'dadaya_learners_reset_20261128_v2';
 
 export interface OfflineQueueItem {
   id: string;
@@ -124,19 +124,15 @@ class DataService {
             parsed.marks = [];
           }
 
-          // Populate Lower 6 register once during this release migration
-          const registerAlreadySeeded =
-            localStorage.getItem(LOWER6_REGISTER_SEED_KEY) === 'done';
-          if (!registerAlreadySeeded) {
-            const existingMap = new Map<string, Student>();
-            (parsed.students as Student[]).forEach((s) => existingMap.set(s.id.toUpperCase(), s));
-            initialStudents.forEach((st) => existingMap.set(st.id.toUpperCase(), st));
-            parsed.students = Array.from(existingMap.values());
+          // Reset all learner names and records across local state once during this release migration
+          const learnersAlreadyReset =
+            localStorage.getItem(STUDENTS_RESET_KEY) === 'done';
+          if (!learnersAlreadyReset) {
+            parsed.students = [];
+            parsed.marks = [];
             parsed.classes = (parsed.classes as SchoolClass[]).map((c) => ({
               ...c,
-              studentCount: (parsed.students as Student[]).filter(
-                (s) => s.classId === c.id && s.status === 'Active'
-              ).length,
+              studentCount: 0,
             }));
           }
 
@@ -254,25 +250,28 @@ class DataService {
         }
       }
 
-      // One-time upsert of Lower 6 register students to local state & Cloud Firestore
-      const needsRegisterSeed =
+      // One-time reset & purge of all learner records from local state, offline queue, & Cloud Firestore
+      const needsLearnersReset =
         typeof localStorage !== 'undefined' &&
-        localStorage.getItem(LOWER6_REGISTER_SEED_KEY) !== 'done';
-      if (needsRegisterSeed) {
-        const existingMap = new Map<string, Student>();
-        this.state.students.forEach((s) => existingMap.set(s.id.toUpperCase(), s));
-        initialStudents.forEach((st) => existingMap.set(st.id.toUpperCase(), st));
-        this.state.students = Array.from(existingMap.values());
+        localStorage.getItem(STUDENTS_RESET_KEY) !== 'done';
+      if (needsLearnersReset) {
+        this.state.students = [];
+        this.state.marks = [];
+        this.pendingQueue = this.pendingQueue.filter(
+          (q) => q.type !== 'student' && q.type !== 'mark'
+        );
         this.updateClassStudentCounts();
+        this.saveOfflineQueue();
         this.saveLocalState();
 
         await Promise.all([
-          ...initialStudents.map((st) => setDoc(doc(db, 'students', st.id), st)),
+          this.purgeRemoteStudentsCollection(),
+          this.purgeRemoteMarksCollection(),
           ...this.state.classes.map((c) => setDoc(doc(db, 'classes', c.id), c)),
         ]);
 
         if (typeof localStorage !== 'undefined') {
-          localStorage.setItem(LOWER6_REGISTER_SEED_KEY, 'done');
+          localStorage.setItem(STUDENTS_RESET_KEY, 'done');
         }
       }
 
@@ -1603,7 +1602,7 @@ class DataService {
   }
 
   // --- Demo Reset ---
-  public resetToDemoData(): void {
+  public async resetToDemoData(): Promise<void> {
     this.state = {
       students: initialStudents,
       teachers: initialTeachers,
@@ -1616,8 +1615,8 @@ class DataService {
           id: `act-reset-${Date.now()}`,
           user: 'System',
           role: 'admin',
-          action: 'Demo dataset restored to official Dadaya baseline',
-          details: 'Pre-seeded reference students, classes, and marks',
+          action: 'All learner data reset to empty baseline',
+          details: 'Cleared all learner records, marks, and offline queue entries',
           timestamp: new Date().toLocaleString('en-GB', {
             day: '2-digit',
             month: 'short',
@@ -1628,8 +1627,16 @@ class DataService {
         },
       ],
     };
+    this.pendingQueue = this.pendingQueue.filter(
+      (q) => q.type !== 'student' && q.type !== 'mark'
+    );
+    this.saveOfflineQueue();
     this.saveLocalState();
-    this.seedFirestore();
+    await Promise.all([
+      this.purgeRemoteStudentsCollection(),
+      this.purgeRemoteMarksCollection(),
+    ]);
+    await this.seedFirestore();
   }
 }
 

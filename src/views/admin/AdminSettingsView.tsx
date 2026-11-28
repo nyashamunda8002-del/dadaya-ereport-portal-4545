@@ -80,11 +80,11 @@ export const AdminSettingsView: React.FC = () => {
     setIsResetModalOpen(true);
   };
 
-  const confirmResetDemo = () => {
-    dataService.resetToDemoData();
+  const confirmResetDemo = async () => {
+    await dataService.resetToDemoData();
     setSettings(dataService.getSettings());
     setIsResetModalOpen(false);
-    setNotification('Dataset successfully reset to official Dadaya baseline.');
+    setNotification('All learner data and baseline dataset reset cleanly.');
     setTimeout(() => setNotification(null), 3000);
   };
 
