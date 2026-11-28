@@ -32,6 +32,7 @@ import {
 const STORAGE_KEY = 'dadaya_portal_db_v6_lowersix_streams';
 const OFFLINE_QUEUE_KEY = 'dadaya_offline_enrollment_queue_v1';
 const MARKS_PURGE_KEY = 'dadaya_marks_cleared_20261127_v1';
+const LOWER6_REGISTER_SEED_KEY = 'dadaya_lower6_register_20261128_v1';
 
 export interface OfflineQueueItem {
   id: string;
@@ -61,7 +62,6 @@ class DataService {
 
   constructor() {
     this.state = this.loadState();
-    this.ensureNyashaMundaRecord(false);
     this.pendingQueue = this.loadOfflineQueue();
     this.setupNetworkListeners();
     this.initFirestoreSync();
@@ -122,6 +122,22 @@ class DataService {
           const marksAlreadyPurged = localStorage.getItem(MARKS_PURGE_KEY) === 'done';
           if (!marksAlreadyPurged) {
             parsed.marks = [];
+          }
+
+          // Populate Lower 6 register once during this release migration
+          const registerAlreadySeeded =
+            localStorage.getItem(LOWER6_REGISTER_SEED_KEY) === 'done';
+          if (!registerAlreadySeeded) {
+            const existingMap = new Map<string, Student>();
+            (parsed.students as Student[]).forEach((s) => existingMap.set(s.id.toUpperCase(), s));
+            initialStudents.forEach((st) => existingMap.set(st.id.toUpperCase(), st));
+            parsed.students = Array.from(existingMap.values());
+            parsed.classes = (parsed.classes as SchoolClass[]).map((c) => ({
+              ...c,
+              studentCount: (parsed.students as Student[]).filter(
+                (s) => s.classId === c.id && s.status === 'Active'
+              ).length,
+            }));
           }
 
           // Migrate settings: remove headmasterName and upgrade grading scale (remove U, add E, O, F)
@@ -205,6 +221,22 @@ class DataService {
     return deleted;
   }
 
+  private async purgeRemoteStudentsCollection(): Promise<number> {
+    let deleted = 0;
+    try {
+      const snap = await getDocs(collection(db, 'students'));
+      if (!snap.empty) {
+        await Promise.all(
+          snap.docs.map((docSnap) => deleteDoc(doc(db, 'students', docSnap.id)))
+        );
+        deleted = snap.size;
+      }
+    } catch (err) {
+      console.warn('Firestore students purge notice:', err);
+    }
+    return deleted;
+  }
+
   // --- Real-Time Firestore Synchronization ---
   private async initFirestoreSync() {
     try {
@@ -222,6 +254,28 @@ class DataService {
         }
       }
 
+      // One-time upsert of Lower 6 register students to local state & Cloud Firestore
+      const needsRegisterSeed =
+        typeof localStorage !== 'undefined' &&
+        localStorage.getItem(LOWER6_REGISTER_SEED_KEY) !== 'done';
+      if (needsRegisterSeed) {
+        const existingMap = new Map<string, Student>();
+        this.state.students.forEach((s) => existingMap.set(s.id.toUpperCase(), s));
+        initialStudents.forEach((st) => existingMap.set(st.id.toUpperCase(), st));
+        this.state.students = Array.from(existingMap.values());
+        this.updateClassStudentCounts();
+        this.saveLocalState();
+
+        await Promise.all([
+          ...initialStudents.map((st) => setDoc(doc(db, 'students', st.id), st)),
+          ...this.state.classes.map((c) => setDoc(doc(db, 'classes', c.id), c)),
+        ]);
+
+        if (typeof localStorage !== 'undefined') {
+          localStorage.setItem(LOWER6_REGISTER_SEED_KEY, 'done');
+        }
+      }
+
       // Sync any leftover offline records/marks from a previous offline session
       if ((typeof navigator === 'undefined' || navigator.onLine) && this.pendingQueue.length > 0) {
         this.syncPendingOfflineQueue();
@@ -231,26 +285,30 @@ class DataService {
       onSnapshot(
         collection(db, 'students'),
         (snapshot) => {
+          const pendingStudents = this.pendingQueue
+            .filter((q) => q.type === 'student' && q.data)
+            .map((q) => q.data as Student);
+
           if (!snapshot.empty) {
             const remoteStudents: Student[] = [];
             snapshot.forEach((docSnap) => {
               remoteStudents.push(docSnap.data() as Student);
             });
             // Preserve any locally queued offline students not yet uploaded
-            const pendingStudents = this.pendingQueue
-              .filter((q) => q.type === 'student' && q.data)
-              .map((q) => q.data as Student);
             for (const ps of pendingStudents) {
               const idx = remoteStudents.findIndex((s) => s.id === ps.id);
               if (idx >= 0) remoteStudents[idx] = ps;
               else remoteStudents.unshift(ps);
             }
             this.state.students = remoteStudents;
-            this.ensureNyashaMundaRecord(true);
+            this.updateClassStudentCounts();
+            this.saveLocalState();
+          } else if (!snapshot.metadata.fromCache && (this.state.students.length > 0 || pendingStudents.length > 0)) {
+            this.state.students = pendingStudents;
+            this.updateClassStudentCounts();
             this.saveLocalState();
           } else if (!this.firestoreSynced) {
-            // Seed to Firestore
-            this.ensureNyashaMundaRecord(false);
+            // Seed baseline school classes/subjects/teachers/settings (with 0 students)
             this.seedFirestore();
           }
           this.firestoreSynced = true;
@@ -313,6 +371,7 @@ class DataService {
               }
             });
             this.state.classes = remoteClasses;
+            this.updateClassStudentCounts();
             this.saveLocalState();
           }
         },
@@ -374,121 +433,7 @@ class DataService {
     }
   }
 
-  private ensureNyashaMundaRecord(syncRemote = false) {
-    const targetId = 'DHS100';
-    const targetPassword = 'gundamunda';
 
-    const existingByNameIdx = this.state.students.findIndex(
-      (s) =>
-        s.name.trim().toLowerCase() === 'nyasha' &&
-        s.surname.trim().toLowerCase() === 'munda'
-    );
-    const existingByIdIdx = this.state.students.findIndex(
-      (s) => s.id.trim().toUpperCase() === targetId
-    );
-
-    if (existingByNameIdx !== -1) {
-      const existing = this.state.students[existingByNameIdx];
-      const oldId = existing.id;
-      const needsUpdate =
-        oldId !== targetId ||
-        existing.password !== targetPassword ||
-        existing.status !== 'Active';
-
-      if (needsUpdate) {
-        const updated: Student = {
-          ...existing,
-          id: targetId,
-          name: 'Nyasha',
-          surname: 'Munda',
-          password: targetPassword,
-          status: 'Active',
-        };
-
-        // Replace existing entry and remove any stale duplicate with targetId
-        this.state.students[existingByNameIdx] = updated;
-        if (existingByIdIdx !== -1 && existingByIdIdx !== existingByNameIdx) {
-          this.state.students = this.state.students.filter((_, i) => i !== existingByIdIdx);
-        }
-
-        // Migrate any marks from oldId to DHS100
-        if (oldId !== targetId) {
-          this.state.marks.forEach((m) => {
-            if (m.studentId === oldId) {
-              m.studentId = targetId;
-              if (syncRemote) {
-                setDoc(doc(db, 'marks', m.id), m).catch((err) => {
-                  console.warn('Firestore mark studentId migration note:', err);
-                });
-              }
-            }
-          });
-        }
-
-        this.updateClassStudentCounts();
-        if (syncRemote) {
-          if (oldId !== targetId) {
-            deleteDoc(doc(db, 'students', oldId)).catch((err) => {
-              console.warn('Firestore old student delete note:', err);
-            });
-          }
-          setDoc(doc(db, 'students', targetId), updated).catch((err) => {
-            console.warn('Firestore Nyasha Munda sync note:', err);
-          });
-        }
-      }
-      return;
-    }
-
-    if (existingByIdIdx !== -1) {
-      const existing = this.state.students[existingByIdIdx];
-      if (
-        existing.name !== 'Nyasha' ||
-        existing.surname !== 'Munda' ||
-        existing.password !== targetPassword ||
-        existing.status !== 'Active'
-      ) {
-        const updated: Student = {
-          ...existing,
-          id: targetId,
-          name: 'Nyasha',
-          surname: 'Munda',
-          password: targetPassword,
-          status: 'Active',
-        };
-        this.state.students[existingByIdIdx] = updated;
-        if (syncRemote) {
-          setDoc(doc(db, 'students', targetId), updated).catch((err) => {
-            console.warn('Firestore DHS100 sync note:', err);
-          });
-        }
-      }
-      return;
-    }
-
-    // Create Nyasha Munda with DHS100 and password gundamunda if not yet enrolled
-    const defaultClass =
-      this.state.classes.find((c) => c.id === 'lower-six-sciences') || this.state.classes[0];
-    const nyashaStudent: Student = {
-      id: targetId,
-      name: 'Nyasha',
-      surname: 'Munda',
-      classId: defaultClass ? defaultClass.id : 'lower-six-sciences',
-      className: defaultClass ? defaultClass.name : 'Lower Six Sciences',
-      gender: 'Male',
-      status: 'Active',
-      email: 'nyasha.munda@student.dadaya.ac.zw',
-      password: targetPassword,
-    };
-
-    this.state.students.unshift(nyashaStudent);
-    this.updateClassStudentCounts();
-    if (syncRemote) {
-      setDoc(doc(db, 'students', targetId), nyashaStudent).catch((err) => {
-        console.warn('Firestore Nyasha Munda create note:', err);
-      });
-    }
-  }
 
   // --- Grade Calculation Logic ---
   public calculateGrade(mark: number, boundaries?: GradeBoundary[]): {
@@ -538,7 +483,10 @@ class DataService {
   }
 
   public getStudentById(id: string): Student | undefined {
-    return this.state.students.find((s) => s.id.toLowerCase() === id.toLowerCase());
+    const normalized = id.trim().toLowerCase();
+    return this.state.students.find(
+      (s) => s.id.toLowerCase() === normalized || s.id.toLowerCase() === `dhs${normalized}`
+    );
   }
 
   public addStudent(
@@ -1351,6 +1299,48 @@ class DataService {
     const remoteDeleted = await this.purgeRemoteMarksCollection();
 
     return { deletedCount: Math.max(localCount, remoteDeleted) };
+  }
+
+  public async clearAllStudents(authorName = 'Administrator'): Promise<{ deletedCount: number }> {
+    const localStudentIds = this.state.students.map((s) => s.id);
+    const localMarkIds = this.state.marks.map((m) => m.id);
+    const localCount = localStudentIds.length;
+
+    this.state.students = [];
+    this.state.marks = [];
+    this.pendingQueue = this.pendingQueue.filter(
+      (q) => q.type !== 'student' && q.type !== 'mark'
+    );
+    this.updateClassStudentCounts();
+    this.saveOfflineQueue();
+
+    this.logActivity({
+      user: authorName,
+      role: 'admin',
+      action: 'All learner records cleared',
+      details: `Removed ${localCount} learner record(s) across all classes`,
+    });
+    this.saveLocalState();
+
+    await Promise.all([
+      ...localStudentIds.map((id) =>
+        deleteDoc(doc(db, 'students', id)).catch((err) => {
+          console.warn('Firestore student delete note:', err);
+        })
+      ),
+      ...localMarkIds.map((id) =>
+        deleteDoc(doc(db, 'marks', id)).catch((err) => {
+          console.warn('Firestore mark delete note:', err);
+        })
+      ),
+    ]);
+
+    const [remoteStudentsDeleted] = await Promise.all([
+      this.purgeRemoteStudentsCollection(),
+      this.purgeRemoteMarksCollection(),
+    ]);
+
+    return { deletedCount: Math.max(localCount, remoteStudentsDeleted) };
   }
 
   // --- Student Attendance Summary ---

@@ -74,7 +74,7 @@ export const LoginView: React.FC = () => {
 
     const cleanNum = studentForm.schoolId.trim().replace(/^DHS/i, '');
     if (!cleanNum) {
-      setErrorMsg('Please enter your candidate number after DHS (e.g. 100 for DHS100).');
+      setErrorMsg('Please enter your candidate number after DHS (e.g. 5301 for DHS5301).');
       return;
     }
 
@@ -395,7 +395,7 @@ export const LoginView: React.FC = () => {
                     type="text"
                     inputMode="numeric"
                     required
-                    placeholder="100"
+                    placeholder="5301"
                     value={studentForm.schoolId}
                     onChange={(e) => {
                       const clean = e.target.value.toUpperCase().replace(/^DHS/i, '').replace(/\s+/g, '');
@@ -404,7 +404,7 @@ export const LoginView: React.FC = () => {
                     className="flex-1 pr-4 py-3 text-sm bg-transparent text-slate-900 focus:outline-hidden font-mono tracking-wider uppercase"
                   />
                 </div>
-                <p className="text-[11px] text-slate-400 mt-1">Enter your candidate number only (e.g. 100 for DHS100)</p>
+                <p className="text-[11px] text-slate-400 mt-1">Enter your candidate number only (e.g. 5301 for DHS5301)</p>
               </div>
 
               <div>

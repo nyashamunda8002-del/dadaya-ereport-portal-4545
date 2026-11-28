@@ -54,7 +54,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setCurrentUser(session.user);
           if (session.user.role === 'student' && session.user.associatedId) {
             const s = dataService.getStudentById(session.user.associatedId);
-            if (s) setCurrentStudent(s);
+            if (s) {
+              setCurrentStudent(s);
+            } else {
+              // Clear stale student session if learner records were removed
+              localStorage.removeItem(AUTH_STORAGE_KEY);
+              setCurrentUser(null);
+            }
           } else if (session.user.role === 'teacher' && session.user.associatedId) {
             const t = dataService.getTeacherById(session.user.associatedId);
             if (t) setCurrentTeacher(t);
@@ -102,7 +108,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setIsLoading(false);
       return {
         success: false,
-        error: 'Please enter your candidate School ID (e.g. DHS001).',
+        error: 'Please enter your candidate School ID (e.g. DHS5301).',
       };
     }
 
@@ -115,21 +121,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     const allStudents = dataService.getStudents();
-    let student = allStudents.find((s) => s.id.toUpperCase() === targetSchoolId);
-
-    // Ensure Nyasha Munda (DHS100) is provisioned if logging in before remote sync finishes
-    if (!student && targetSchoolId === 'DHS100') {
-      student = dataService.addStudent({
-        id: 'DHS100',
-        name: 'Nyasha',
-        surname: 'Munda',
-        classId: 'lower-six-sciences',
-        gender: 'Male',
-        status: 'Active',
-        email: 'nyasha.munda@student.dadaya.ac.zw',
-        password: 'gundamunda',
-      });
-    }
+    const student = allStudents.find(
+      (s) => s.id.toUpperCase() === targetSchoolId || s.id.toUpperCase() === `DHS${targetSchoolId}`
+    );
 
     if (!student) {
       setIsLoading(false);

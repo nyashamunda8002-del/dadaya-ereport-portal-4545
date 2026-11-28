@@ -230,7 +230,7 @@ export const TeacherReportCardsView: React.FC<TeacherReportCardsViewProps> = ({
           </button>
 
           <a
-            href="/dadaya_high_school_student_register.pdf"
+            href="/assets/aistudio/Lower6_Student_Register_Updated_029dc6d0.pdf"
             target="_blank"
             rel="noreferrer"
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 text-[#082B63] border border-slate-200 text-xs font-bold transition-colors cursor-pointer shadow-xs"

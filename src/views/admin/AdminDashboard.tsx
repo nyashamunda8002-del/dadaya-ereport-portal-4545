@@ -65,8 +65,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <a
-            href="/dadaya_high_school_student_register.pdf"
-            download="Dadaya_High_School_Student_Register_2026.pdf"
+            href="/assets/aistudio/Lower6_Student_Register_Updated_029dc6d0.pdf"
+            download="Lower6_Student_Register_Updated.pdf"
             className="flex items-center gap-1.5 px-3 py-2 bg-blue-50 hover:bg-blue-100 text-[#1557B0] border border-blue-200 rounded-xl text-xs font-bold transition-colors cursor-pointer"
             title="Download official PDF register of all enrolled students"
           >
@@ -374,7 +374,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
               <button
                 type="button"
-                onClick={() => onOpenReportCard(students[0]?.id || 'DHS001')}
+                onClick={() =>
+                  students.length > 0 ? onOpenReportCard(students[0].id) : onNavigate('admin-students')
+                }
                 className="p-3.5 rounded-xl border border-slate-200 hover:border-[#1557B0] hover:bg-blue-50/30 text-left transition-all cursor-pointer group shadow-2xs"
               >
                 <div className="font-bold text-slate-900 flex items-center gap-2 group-hover:text-[#1557B0]">
