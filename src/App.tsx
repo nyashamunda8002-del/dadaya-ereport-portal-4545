@@ -39,9 +39,16 @@ const getRoleDashboardTab = (role: string | null) => {
 };
 
 const MainAppContent: React.FC = () => {
-  const { currentUser, role } = useAuth();
+  const { currentUser, currentStudent, role } = useAuth();
   const [currentTab, setCurrentTab] = useState<string>(() => getRoleDashboardTab(role));
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [, setDataVersion] = useState(0);
+
+  useEffect(() => {
+    return dataService.subscribe(() => {
+      setDataVersion((v) => v + 1);
+    });
+  }, []);
 
   // Automatically reset to the role's dashboard whenever a role or user account is opened
   useEffect(() => {
@@ -90,9 +97,20 @@ const MainAppContent: React.FC = () => {
     );
   }
 
-  const activeReportCard = reportModalStudentId
-    ? dataService.generateReportCard(reportModalStudentId, reportModalTerm)
-    : null;
+  const effectiveReportStudentId =
+    role === 'student'
+      ? currentStudent?.id || currentUser.associatedId || reportModalStudentId
+      : reportModalStudentId;
+
+  const activeReportCard =
+    reportModalStudentId && effectiveReportStudentId
+      ? dataService.generateReportCard(
+          effectiveReportStudentId,
+          reportModalTerm,
+          undefined,
+          role === 'student' ? currentStudent : undefined
+        )
+      : null;
 
   return (
     <div className="min-h-screen bg-[#F4F7FC] flex flex-col">
@@ -117,7 +135,10 @@ const MainAppContent: React.FC = () => {
           currentTab={currentTab}
           onSelectTab={(tab) => {
             if (tab === 'report-card') {
-              handleOpenReportCard(currentUser.associatedId || 'DHS001');
+              const targetId = currentStudent?.id || currentUser.associatedId;
+              if (targetId) {
+                handleOpenReportCard(targetId);
+              }
             } else {
               setCurrentTab(tab);
             }

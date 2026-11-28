@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import dataService from '../services/dataService';
 import { downloadReportCardPDF } from '../services/pdfReportService';
+import { useAuth } from '../context/AuthContext';
 
 interface ReportCardModalProps {
   reportCard: ReportCard | null;
@@ -23,6 +24,7 @@ export const ReportCardModal: React.FC<ReportCardModalProps> = ({
   onClose,
   isOpen,
 }) => {
+  const { currentUser, currentStudent, role } = useAuth();
   const [isDownloading, setIsDownloading] = useState(false);
   const [scale, setScale] = useState(1);
   const [isAutoFit, setIsAutoFit] = useState(true);
@@ -172,10 +174,22 @@ export const ReportCardModal: React.FC<ReportCardModalProps> = ({
   const settings = dataService.getSettings();
 
 
+  const accountOwnerName =
+    [reportCard.studentName, reportCard.surname].filter(Boolean).join(' ').trim() ||
+    (role === 'student'
+      ? [currentStudent?.name, currentStudent?.surname].filter(Boolean).join(' ').trim() ||
+        currentUser?.displayName?.trim()
+      : '') ||
+    reportCard.studentId;
+
   const handleDownloadPDF = async () => {
     setIsDownloading(true);
     try {
-      await downloadReportCardPDF(reportCard);
+      const resolvedCard: ReportCard =
+        reportCard.studentName || reportCard.surname
+          ? reportCard
+          : { ...reportCard, studentName: accountOwnerName, surname: '' };
+      await downloadReportCardPDF(resolvedCard);
     } catch (err) {
       console.error('Failed to generate PDF:', err);
     } finally {
@@ -204,7 +218,7 @@ export const ReportCardModal: React.FC<ReportCardModalProps> = ({
 
           <div className="min-w-0">
             <h3 className="font-bold text-xs sm:text-base text-white truncate leading-tight">
-              Official Report Card — {reportCard.studentName} {reportCard.surname}
+              Official Report Card — {accountOwnerName}
             </h3>
             <p className="text-[10px] sm:text-xs text-blue-200/90 font-medium truncate mt-0.5">
               {reportCard.studentId} • {reportCard.className} • {reportCard.term} ({reportCard.academicYear})
@@ -346,10 +360,10 @@ export const ReportCardModal: React.FC<ReportCardModalProps> = ({
                 {/* Row 1 */}
                 <div>
                   <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
-                    CANDIDATE NAME
+                    ACCOUNT OWNER / CANDIDATE NAME
                   </span>
-                  <span className="font-extrabold text-[#101D3A] text-sm block truncate mt-0.5">
-                    {reportCard.studentName} {reportCard.surname}
+                  <span className="font-extrabold text-[#101D3A] text-sm block leading-snug break-words mt-0.5">
+                    {accountOwnerName}
                   </span>
                 </div>
 

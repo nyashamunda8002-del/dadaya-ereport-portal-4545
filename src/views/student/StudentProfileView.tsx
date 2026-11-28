@@ -18,8 +18,8 @@ export const StudentProfileView: React.FC<{ onOpenReportCard: (id: string) => vo
   onOpenReportCard,
 }) => {
   const { currentStudent, currentUser } = useAuth();
-  const studentId = currentStudent?.id || currentUser?.associatedId || 'DHS001';
-  const student = currentStudent || dataService.getStudentById(studentId) || dataService.getStudents()[0];
+  const studentId = currentStudent?.id || currentUser?.associatedId || '';
+  const student = currentStudent || (studentId ? dataService.getStudentById(studentId) : undefined);
   const settings = dataService.getSettings();
 
   if (!student) {

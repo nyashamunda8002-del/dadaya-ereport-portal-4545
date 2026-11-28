@@ -150,15 +150,18 @@ export const generateReportCardPDF = (
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(6);
   doc.setTextColor(148, 163, 184); // #94A3B8
-  doc.text('CANDIDATE NAME', col1X, y + 4);
+  doc.text('ACCOUNT OWNER / CANDIDATE NAME', col1X, y + 4);
   doc.text('CANDIDATE ID', col2X, y + 4);
   doc.text('CLASS STREAM', col3X, y + 4);
 
   // Row 1 - Values
+  const ownerFullName =
+    [reportCard.studentName, reportCard.surname].filter(Boolean).join(' ').trim() ||
+    reportCard.studentId;
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9);
   doc.setTextColor(16, 29, 58); // #101D3A
-  doc.text(`${reportCard.studentName} ${reportCard.surname}`, col1X, y + 8.5);
+  doc.text(ownerFullName, col1X, y + 8.5);
 
   doc.setTextColor(21, 87, 176); // #1557B0
   doc.text(`${reportCard.studentId}`, col2X, y + 8.5);

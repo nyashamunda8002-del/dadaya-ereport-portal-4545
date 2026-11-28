@@ -1446,9 +1446,17 @@ class DataService {
   public generateReportCard(
     studentId: string,
     term: 'Term 1' | 'Term 2' | 'Term 3' = this.state.settings.currentTerm,
-    academicYear: string = this.state.settings.currentAcademicYear
+    academicYear: string = this.state.settings.currentAcademicYear,
+    fallbackStudent?: Student | null
   ): ReportCard | null {
-    const student = this.getStudentById(studentId);
+    const matchedStudent = this.getStudentById(studentId);
+    const student =
+      matchedStudent ||
+      (fallbackStudent &&
+      (!studentId ||
+        fallbackStudent.id.trim().toUpperCase() === studentId.trim().toUpperCase())
+        ? fallbackStudent
+        : undefined);
     if (!student) return null;
 
     const marks = this.getMarks({ studentId, term, academicYear });
