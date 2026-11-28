@@ -4,8 +4,8 @@ import { X, ArrowDown } from 'lucide-react';
 export const GundaDigitalsFloatingBadge: React.FC = () => {
   const [isOpen, setIsOpen] = useState(false);
 
-  // High-visibility official Apex AI Club brand logo
-  const logoSrc = '/assets/aistudio/Screenshot_2026-06-17_150257_f1b8d97d.png';
+  // High-visibility official Gunda Digitals brand logo
+  const logoSrc = '/assets/aistudio/Screenshot_2026-11-06_123731_2827c500.png';
 
   return (
     <>
@@ -14,20 +14,20 @@ export const GundaDigitalsFloatingBadge: React.FC = () => {
         type="button"
         onClick={() => setIsOpen(true)}
         className="no-print fixed bottom-3 right-3 sm:bottom-5 sm:right-5 z-30 flex items-center gap-2.5 sm:gap-3 pl-1.5 sm:pl-2 pr-3 sm:pr-4 py-1.5 sm:py-2 bg-white/95 hover:bg-white text-slate-800 rounded-full shadow-xl hover:shadow-2xl border-2 border-slate-200/90 backdrop-blur-md transition-all duration-200 hover:scale-105 active:scale-95 cursor-pointer group"
-        title="Official Development Credit · Apex AI Club"
-        aria-label="Apex AI Club"
+        title="Official Development Credit · Gunda Digitals"
+        aria-label="Gunda Digitals"
       >
         {/* Enlarged, Easily Identified Logo Container */}
-        <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-full overflow-hidden flex items-center justify-center bg-[#040B14] shrink-0 border-2 border-[#1557B0]/30 shadow-md group-hover:border-[#1557B0] transition-colors p-0.5">
+        <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-full overflow-hidden flex items-center justify-center bg-[#0d121d] shrink-0 border-2 border-[#1557B0]/30 shadow-md group-hover:border-[#1557B0] transition-colors p-1">
           <img
             src={logoSrc}
-            alt="Apex AI Club Logo"
-            className="w-full h-full object-cover rounded-full"
+            alt="Gunda Digitals Logo"
+            className="w-full h-full object-contain filter contrast-125"
           />
         </div>
         <div className="flex flex-col text-left">
           <span className="text-xs sm:text-sm font-black tracking-tight text-[#082B63] group-hover:text-[#1557B0] transition-colors leading-tight">
-            Apex AI Club
+            Gunda Digitals
           </span>
           <span className="text-[10px] text-slate-400 font-semibold tracking-wide">
             Portal Developer
@@ -57,11 +57,11 @@ export const GundaDigitalsFloatingBadge: React.FC = () => {
             </button>
 
             {/* Official Logo Image (Prominent & Clear) */}
-            <div className="mx-auto mt-1 w-24 h-24 rounded-2xl overflow-hidden shadow-xl border-2 border-slate-800 bg-[#040B14] flex items-center justify-center p-1.5">
+            <div className="mx-auto mt-1 w-24 h-24 rounded-2xl overflow-hidden shadow-xl border-2 border-slate-800 bg-[#0d121d] flex items-center justify-center p-2">
               <img
                 src={logoSrc}
-                alt="Apex AI Club Official Logo"
-                className="w-full h-full object-contain select-none"
+                alt="Gunda Digitals Official Logo"
+                className="w-full h-full object-contain filter contrast-125 select-none"
               />
             </div>
 
@@ -79,7 +79,7 @@ export const GundaDigitalsFloatingBadge: React.FC = () => {
 
             {/* Description Subtitle */}
             <p className="mt-2 text-xs sm:text-sm text-slate-500 leading-relaxed max-w-xs mx-auto">
-              The Dadaya High School E-Report Portal was developed by Apex AI Club &amp; Gunda Digitals.
+              The Dadaya High School E-Report Portal was developed by Gunda Digitals.
             </p>
 
             {/* Subtle Divider */}
