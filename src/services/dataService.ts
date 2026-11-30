@@ -137,6 +137,22 @@ class DataService {
                 (s) => s.classId === c.id && s.status === 'Active'
               ).length,
             }));
+          } else {
+            const nokutenda = initialStudents.find((s) => s.id === 'DHS218');
+            if (
+              nokutenda &&
+              !(parsed.students as Student[]).some(
+                (s) => s.id.toUpperCase() === 'DHS218'
+              )
+            ) {
+              parsed.students.push(nokutenda);
+              parsed.classes = (parsed.classes as SchoolClass[]).map((c) => ({
+                ...c,
+                studentCount: (parsed.students as Student[]).filter(
+                  (s) => s.classId === c.id && s.status === 'Active'
+                ).length,
+              }));
+            }
           }
 
           // Migrate settings: remove headmasterName and upgrade grading scale (remove U, add E, O, F)

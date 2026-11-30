@@ -62,7 +62,7 @@ export const initialClasses: SchoolClass[] = [
     formLevel: 'Lower 6',
     stream: 'Commercials',
     academicYear: '2025/2026',
-    studentCount: 17,
+    studentCount: 18,
     status: 'Active',
   },
   {
@@ -240,6 +240,7 @@ const lowerSixCommercialsRows: RegisterRow[] = [
   ['215', 'Simbiso', 'Gundidza', 'simbiso@215'],
   ['216', 'Angel', 'Dube', 'angel@216'],
   ['217', 'Loraine', 'Gwenhamo', 'loraine@217'],
+  ['218', 'Nokutenda', 'Murwira', 'nokutenda@218'],
 ];
 
 const lowerSixSciencesRows: RegisterRow[] = [
