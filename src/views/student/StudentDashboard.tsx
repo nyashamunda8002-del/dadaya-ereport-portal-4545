@@ -225,9 +225,9 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ onOpenReport
                   <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
                     <div
                       className={`h-full rounded-full transition-all duration-500 ${
-                        m.percentage >= 80
+                        m.percentage >= 70
                           ? 'bg-[#1557B0]'
-                          : m.percentage >= 70
+                          : m.percentage >= 60
                           ? 'bg-blue-500'
                           : m.percentage >= 50
                           ? 'bg-amber-500'

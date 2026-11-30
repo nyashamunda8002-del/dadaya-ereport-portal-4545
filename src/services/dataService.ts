@@ -176,7 +176,7 @@ class DataService {
             }));
           }
 
-          // Migrate settings: remove headmasterName and upgrade grading scale (remove U, add E, O, F)
+          // Migrate settings: remove headmasterName and upgrade grading scale to 70/60/50/45/40/30/0
           if (parsed.settings) {
             if ('headmasterName' in parsed.settings) {
               delete parsed.settings.headmasterName;
@@ -189,11 +189,22 @@ class DataService {
               boundaries.some((b: any) => b.grade === 'E') &&
               boundaries.some((b: any) => b.grade === 'O') &&
               boundaries.some((b: any) => b.grade === 'F');
-            if (hasOldU || !hasNewGrades) {
+            const isLegacy80Scale =
+              boundaries.find((b: any) => b.grade === 'A')?.minMark === 80 &&
+              boundaries.find((b: any) => b.grade === 'B')?.minMark === 70 &&
+              boundaries.find((b: any) => b.grade === 'D')?.minMark === 50;
+            if (hasOldU || !hasNewGrades || isLegacy80Scale) {
               parsed.settings.gradeBoundaries = initialSettings.gradeBoundaries;
             }
           } else {
             parsed.settings = initialSettings;
+          }
+
+          if (Array.isArray(parsed.marks)) {
+            parsed.marks = (parsed.marks as Mark[]).map((m) => {
+              const g = this.calculateGrade(m.percentage, parsed.settings.gradeBoundaries);
+              return { ...m, grade: g.grade, remark: g.remark };
+            });
           }
 
           return parsed;
@@ -437,6 +448,7 @@ class DataService {
               ...this.state.settings,
               ...remoteSettings,
             };
+            this.recalculateAllMarkGrades(false);
             this.saveLocalState();
           }
         },
@@ -495,13 +507,36 @@ class DataService {
         category: matched.category,
       };
     }
-    if (clamped >= 80) return { grade: 'A', remark: 'Distinction / Excellent effort', category: 'Excellent' };
-    if (clamped >= 70) return { grade: 'B', remark: 'Very good performance. Keep it up', category: 'Good' };
-    if (clamped >= 60) return { grade: 'C', remark: 'Credit pass. Good progress', category: 'Fair' };
-    if (clamped >= 50) return { grade: 'D', remark: 'Pass. Room for improvement', category: 'Fair' };
+    if (clamped >= 70) return { grade: 'A', remark: 'Distinction / Excellent effort', category: 'Excellent' };
+    if (clamped >= 60) return { grade: 'B', remark: 'Very good performance. Keep it up', category: 'Good' };
+    if (clamped >= 50) return { grade: 'C', remark: 'Credit pass. Good progress', category: 'Fair' };
+    if (clamped >= 45) return { grade: 'D', remark: 'Pass. Room for improvement', category: 'Fair' };
     if (clamped >= 40) return { grade: 'E', remark: 'Marginal pass. More effort needed', category: 'Needs Improvement' };
     if (clamped >= 30) return { grade: 'O', remark: 'Ordinary pass. Remedial support advised', category: 'Needs Improvement' };
     return { grade: 'F', remark: 'Fail. Urgent academic intervention needed', category: 'Needs Improvement' };
+  }
+
+  private recalculateAllMarkGrades(syncRemote = false): void {
+    const currentlyOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
+    const now = new Date().toISOString();
+    this.state.marks = this.state.marks.map((m) => {
+      const g = this.calculateGrade(m.percentage);
+      if (m.grade !== g.grade || m.remark !== g.remark) {
+        const updated: Mark = {
+          ...m,
+          grade: g.grade,
+          remark: g.remark,
+          updatedAt: now,
+        };
+        if (syncRemote && currentlyOnline) {
+          setDoc(doc(db, 'marks', updated.id), updated).catch((err) => {
+            console.warn('Firestore mark regrade sync note:', err);
+          });
+        }
+        return updated;
+      }
+      return m;
+    });
   }
 
   // --- Students CRUD ---
@@ -1197,7 +1232,11 @@ class DataService {
       const targetStudentId = filters.studentId.trim().toUpperCase();
       list = list.filter((m) => m.studentId.trim().toUpperCase() === targetStudentId);
     }
-    return list;
+    return list.map((m) => {
+      const g = this.calculateGrade(m.percentage);
+      if (m.grade === g.grade && m.remark === g.remark) return m;
+      return { ...m, grade: g.grade, remark: g.remark };
+    });
   }
 
   public saveMarksBatch(
@@ -1588,23 +1627,26 @@ class DataService {
     const yearFiltered = this.getMarks({ studentId: student.id, term, academicYear });
     const marks = yearFiltered.length > 0 ? yearFiltered : this.getMarks({ studentId: student.id, term });
 
-    const subjectRecords = marks.map((m) => ({
-      subjectId: m.subjectId,
-      subjectName: m.subjectName,
-      percentage: m.percentage,
-      grade: m.grade,
-      remark: m.remark,
-      teacherName: m.teacherName,
-    }));
+    const subjectRecords = marks.map((m) => {
+      const g = this.calculateGrade(m.percentage);
+      return {
+        subjectId: m.subjectId,
+        subjectName: m.subjectName,
+        percentage: m.percentage,
+        grade: g.grade,
+        remark: g.remark,
+        teacherName: m.teacherName,
+      };
+    });
 
     const totalScore = marks.reduce((sum, m) => sum + m.percentage, 0);
     const averagePercentage = marks.length > 0 ? Math.round((totalScore / marks.length) * 10) / 10 : 0;
     const overallGradeInfo = this.calculateGrade(averagePercentage);
 
     let teacherRemarks = 'Good performance. Keep it up and continue to work hard.';
-    if (averagePercentage >= 80) {
+    if (averagePercentage >= 70) {
       teacherRemarks = 'An outstanding academic performance. Has shown consistent discipline and diligence.';
-    } else if (averagePercentage >= 65) {
+    } else if (averagePercentage >= 60) {
       teacherRemarks = 'Good performance. Keep it up and continue to work hard.';
     } else if (averagePercentage >= 50) {
       teacherRemarks = 'Fair progress made this term. Needs to double efforts in weaker subjects.';
@@ -1775,6 +1817,9 @@ class DataService {
 
   public updateSettings(newSettings: Partial<SchoolSettings>, authorName = 'Administrator'): SchoolSettings {
     this.state.settings = { ...this.state.settings, ...newSettings };
+    if (newSettings.gradeBoundaries) {
+      this.recalculateAllMarkGrades(true);
+    }
     this.logActivity({
       user: authorName,
       role: 'admin',

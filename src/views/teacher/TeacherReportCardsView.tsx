@@ -530,7 +530,7 @@ export const TeacherReportCardsView: React.FC<TeacherReportCardsViewProps> = ({
                               {summary.average}%
                             </span>
                             <span className={`px-2 py-0.5 rounded text-xs font-mono font-bold ${
-                              summary.average >= 75
+                              summary.average >= 70
                                 ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
                                 : summary.average >= 50
                                 ? 'bg-blue-50 text-blue-800 border border-blue-200'
@@ -632,7 +632,7 @@ export const TeacherReportCardsView: React.FC<TeacherReportCardsViewProps> = ({
                         <td className="py-3.5 px-4 text-center">
                           {summary.subjectCount > 0 ? (
                             <span className={`px-2 py-0.5 rounded text-xs font-mono font-bold ${
-                              summary.average >= 75
+                              summary.average >= 70
                                 ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
                                 : summary.average >= 50
                                 ? 'bg-blue-50 text-blue-800 border border-blue-200'

@@ -274,7 +274,7 @@ export const generateReportCardPDF = (
       doc.text(`${rec.percentage}%`, c4, y + 4.3, { align: 'center' });
 
       // Styled Grade Badge
-      const isDistinction = rec.percentage >= 75;
+      const isDistinction = rec.percentage >= 70;
       const isCredit = rec.percentage >= 50;
       doc.setFillColor(
         isDistinction ? 236 : isCredit ? 239 : 255,

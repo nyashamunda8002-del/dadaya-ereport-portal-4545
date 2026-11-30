@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import dataService from '../../services/dataService';
 import { getFirebaseStatus, initFirebase } from '../../services/firebase';
 import { SchoolSettings, GradeBoundary } from '../../types';
@@ -24,11 +24,15 @@ export const AdminSettingsView: React.FC = () => {
   const [pendingSyncCount, setPendingSyncCount] = useState<number>(() => dataService.getPendingSyncCount());
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
   const [isResetModalOpen, setIsResetModalOpen] = useState<boolean>(false);
+  const hasUnsavedEditsRef = useRef(false);
 
   useEffect(() => {
     return dataService.subscribe(() => {
       setIsOnline(dataService.getIsOnline());
       setPendingSyncCount(dataService.getPendingSyncCount());
+      if (!hasUnsavedEditsRef.current) {
+        setSettings(dataService.getSettings());
+      }
     });
   }, []);
 
@@ -54,12 +58,14 @@ export const AdminSettingsView: React.FC = () => {
 
   const handleSaveSettings = (e: React.FormEvent) => {
     e.preventDefault();
+    hasUnsavedEditsRef.current = false;
     dataService.updateSettings(settings);
-    setNotification('School settings updated and saved.');
+    setNotification('School settings and grading scale updated and saved.');
     setTimeout(() => setNotification(null), 3000);
   };
 
   const handleBoundaryChange = (index: number, field: keyof GradeBoundary, val: any) => {
+    hasUnsavedEditsRef.current = true;
     const updated = [...settings.gradeBoundaries];
     updated[index] = { ...updated[index], [field]: val };
     setSettings({ ...settings, gradeBoundaries: updated });

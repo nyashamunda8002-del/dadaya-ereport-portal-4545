@@ -450,7 +450,7 @@ export const ReportCardModal: React.FC<ReportCardModalProps> = ({
                         <td className="py-2 px-3 text-center font-black">
                           <span
                             className={`px-2 py-0.5 rounded text-[11px] font-mono font-bold ${
-                              sub.percentage >= 75
+                              sub.percentage >= 70
                                 ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
                                 : sub.percentage >= 50
                                 ? 'bg-blue-50 text-blue-800 border border-blue-200'
