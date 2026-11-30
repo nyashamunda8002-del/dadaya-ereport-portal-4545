@@ -508,6 +508,9 @@ class DataService {
     const candidateId = raw.startsWith('DHS') ? raw : `DHS${raw}`;
 
     const localMatch = this.getStudentById(candidateId);
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      return localMatch;
+    }
     try {
       const timeoutPromise = new Promise<null>((resolve) =>
         setTimeout(() => resolve(null), 1500)

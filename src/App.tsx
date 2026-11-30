@@ -1,11 +1,10 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import Navbar from './components/Navbar';
 import Sidebar from './components/Sidebar';
 import ReportCardModal from './components/ReportCardModal';
 import LoginView from './views/LoginView';
 import GundaDigitalsFloatingBadge from './components/GundaDigitalsFloatingBadge';
-import OfflineBlocker from './components/OfflineBlocker';
 
 // Teacher Views
 import TeacherDashboard from './views/teacher/TeacherDashboard';
@@ -30,7 +29,6 @@ import AdminActivityLogsView from './views/admin/AdminActivityLogsView';
 import AdminSettingsView from './views/admin/AdminSettingsView';
 
 import dataService from './services/dataService';
-import { Menu, X } from 'lucide-react';
 
 const getRoleDashboardTab = (role: string | null) => {
   if (role === 'admin') return 'admin-dashboard';
@@ -229,109 +227,6 @@ const MainAppContent: React.FC = () => {
 };
 
 export default function App() {
-  const [isOnline, setIsOnline] = useState<boolean>(() =>
-    typeof navigator !== 'undefined' ? navigator.onLine : true
-  );
-  const [isCheckingConnection, setIsCheckingConnection] = useState<boolean>(false);
-  const [connectionError, setConnectionError] = useState<string | null>(null);
-
-  const verifyConnection = useCallback(async (isManualRetry = false) => {
-    if (isManualRetry) {
-      setIsCheckingConnection(true);
-      setConnectionError(null);
-    }
-
-    if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      setIsOnline(false);
-      if (isManualRetry) {
-        setConnectionError('Device is still offline. Please turn on Wi-Fi or mobile data and try again.');
-        setIsCheckingConnection(false);
-      }
-      return;
-    }
-
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 5000);
-
-    try {
-      const response = await fetch(`/icon.svg?ping=${Date.now()}`, {
-        method: 'GET',
-        cache: 'no-store',
-        signal: controller.signal,
-      });
-      clearTimeout(timeoutId);
-      if (response.ok || response.status < 500) {
-        setIsOnline(true);
-        setConnectionError(null);
-      } else {
-        setIsOnline(false);
-        if (isManualRetry) {
-          setConnectionError('Unable to reach the portal server. Please check your internet connection.');
-        }
-      }
-    } catch {
-      clearTimeout(timeoutId);
-      setIsOnline(false);
-      if (isManualRetry) {
-        setConnectionError('No active internet connection detected. Connect to the internet and retry.');
-      }
-    } finally {
-      if (isManualRetry) {
-        setIsCheckingConnection(false);
-      }
-    }
-  }, []);
-
-  useEffect(() => {
-    verifyConnection(false);
-
-    const handleOffline = () => {
-      setIsOnline(false);
-      setConnectionError(null);
-    };
-
-    const handleOnline = () => {
-      verifyConnection(false);
-    };
-
-    const handleVisibilityOrFocus = () => {
-      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
-        verifyConnection(false);
-      }
-    };
-
-    window.addEventListener('offline', handleOffline);
-    window.addEventListener('online', handleOnline);
-    window.addEventListener('focus', handleVisibilityOrFocus);
-    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
-
-    const intervalId = window.setInterval(() => {
-      if (typeof navigator !== 'undefined' && !navigator.onLine) {
-        setIsOnline(false);
-      } else {
-        verifyConnection(false);
-      }
-    }, 15000);
-
-    return () => {
-      window.removeEventListener('offline', handleOffline);
-      window.removeEventListener('online', handleOnline);
-      window.removeEventListener('focus', handleVisibilityOrFocus);
-      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
-      window.clearInterval(intervalId);
-    };
-  }, [verifyConnection]);
-
-  if (!isOnline) {
-    return (
-      <OfflineBlocker
-        onRetry={() => verifyConnection(true)}
-        isChecking={isCheckingConnection}
-        errorMessage={connectionError}
-      />
-    );
-  }
-
   return (
     <AuthProvider>
       <MainAppContent />

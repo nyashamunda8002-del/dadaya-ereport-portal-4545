@@ -5,6 +5,8 @@ import { initializeApp, getApps, FirebaseApp } from 'firebase/app';
 import {
   getFirestore,
   initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
   Firestore,
   doc,
   getDocFromServer,
@@ -69,12 +71,15 @@ export const app: FirebaseApp = !getApps().length
   ? initializeApp(firebaseConfig)
   : getApps()[0];
 
-// Initialize Firestore with exact database ID (online-only memory cache; offline opening disabled)
+// Initialize Firestore with persistent IndexedDB offline cache
 let firestoreDb: Firestore;
 try {
   firestoreDb = initializeFirestore(
     app,
     {
+      localCache: persistentLocalCache({
+        tabManager: persistentMultipleTabManager(),
+      }),
       experimentalAutoDetectLongPolling: true,
     },
     firebaseConfig.firestoreDatabaseId

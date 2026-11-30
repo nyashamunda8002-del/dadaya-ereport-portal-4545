@@ -2,9 +2,13 @@ import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
 
-// Ensure no offline service worker or cached app shell remains active
-if (typeof window !== 'undefined') {
-  if ('serviceWorker' in navigator) {
+// Register website offline asset cache in production; keep dev clean for live updates
+if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
+  if (import.meta.env.PROD) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('/sw.js').catch(() => {});
+    });
+  } else {
     navigator.serviceWorker
       .getRegistrations()
       .then((registrations) => {
@@ -13,16 +17,16 @@ if (typeof window !== 'undefined') {
         });
       })
       .catch(() => {});
-  }
-  if ('caches' in window) {
-    caches
-      .keys()
-      .then((keys) => {
-        keys.forEach((key) => {
-          caches.delete(key);
-        });
-      })
-      .catch(() => {});
+    if ('caches' in window) {
+      caches
+        .keys()
+        .then((keys) => {
+          keys.forEach((key) => {
+            caches.delete(key);
+          });
+        })
+        .catch(() => {});
+    }
   }
 }
 
