@@ -38,6 +38,7 @@ export const AdminMarksView: React.FC = () => {
   const [editValue, setEditValue] = useState<string>('');
   const [notification, setNotification] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [isClearModalOpen, setIsClearModalOpen] = useState(false);
+  const [clearConfirmText, setClearConfirmText] = useState('');
   const [isClearing, setIsClearing] = useState(false);
   const [, setRefreshCount] = useState(0);
   const [isOnline, setIsOnline] = useState<boolean>(() => dataService.getIsOnline());
@@ -106,10 +107,12 @@ export const AdminMarksView: React.FC = () => {
   };
 
   const handleClearAllMarks = async () => {
+    if (clearConfirmText.trim().toUpperCase() !== 'CLEAR') return;
     setIsClearing(true);
     const { deletedCount } = await dataService.clearAllMarks('Administrator');
     setIsClearing(false);
     setIsClearModalOpen(false);
+    setClearConfirmText('');
     setEditingMark(null);
     setNotification({
       type: 'success',
@@ -192,7 +195,10 @@ export const AdminMarksView: React.FC = () => {
         <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
           <button
             type="button"
-            onClick={() => setIsClearModalOpen(true)}
+            onClick={() => {
+              setClearConfirmText('');
+              setIsClearModalOpen(true);
+            }}
             disabled={dataService.getMarks().length === 0}
             className="flex items-center gap-2 px-4 py-2.5 bg-rose-50 hover:bg-rose-100 disabled:opacity-50 text-rose-700 border border-rose-200 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer disabled:cursor-not-allowed"
           >
@@ -482,20 +488,35 @@ export const AdminMarksView: React.FC = () => {
             <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
               This will permanently remove all <span className="font-bold text-slate-900">{dataService.getMarks().length}</span> entered mark record(s) from both local storage and Cloud Firestore. Student profiles and classes will remain intact.
             </p>
+            <div>
+              <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1">
+                Type CLEAR to confirm
+              </label>
+              <input
+                type="text"
+                value={clearConfirmText}
+                onChange={(e) => setClearConfirmText(e.target.value)}
+                placeholder="Type CLEAR"
+                className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 focus:ring-2 focus:ring-rose-500 focus:outline-hidden font-mono"
+              />
+            </div>
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
                 disabled={isClearing}
-                onClick={() => setIsClearModalOpen(false)}
+                onClick={() => {
+                  setClearConfirmText('');
+                  setIsClearModalOpen(false);
+                }}
                 className="px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="button"
-                disabled={isClearing}
+                disabled={isClearing || clearConfirmText.trim().toUpperCase() !== 'CLEAR'}
                 onClick={handleClearAllMarks}
-                className="px-4 py-2 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 disabled:opacity-50 rounded-xl cursor-pointer"
+                className="px-4 py-2 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 disabled:opacity-50 rounded-xl cursor-pointer disabled:cursor-not-allowed"
               >
                 {isClearing ? 'Clearing Marks...' : 'Yes, Clear All Marks'}
               </button>

@@ -32,6 +32,7 @@ import {
 
 const STORAGE_KEY = 'dadaya_portal_db_v6_lowersix_streams';
 const OFFLINE_QUEUE_KEY = 'dadaya_offline_enrollment_queue_v1';
+const MARKS_BACKUP_KEY = 'dadaya_marks_safety_backup_v1';
 
 export interface OfflineQueueItem {
   id: string;
@@ -134,8 +135,14 @@ class DataService {
 
           // Safely ensure required Lower 6 students exist without deleting any existing students or marks
           let addedOrUpdatedAny = false;
-          if (!Array.isArray(parsed.marks)) {
-            parsed.marks = [];
+          if (!Array.isArray(parsed.marks) || parsed.marks.length === 0) {
+            try {
+              const backupRaw = localStorage.getItem(MARKS_BACKUP_KEY);
+              const backupMarks = backupRaw ? JSON.parse(backupRaw) : [];
+              parsed.marks = Array.isArray(backupMarks) ? backupMarks : [];
+            } catch {
+              parsed.marks = Array.isArray(parsed.marks) ? parsed.marks : [];
+            }
           }
           for (const reqId of ['DHS117', 'DHS205', 'DHS218', 'DHS219']) {
             const target = initialStudents.find((s) => s.id === reqId);
@@ -231,6 +238,9 @@ class DataService {
     const s = stateToSave || this.state;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(s));
+      if (s.marks && s.marks.length > 0) {
+        localStorage.setItem(MARKS_BACKUP_KEY, JSON.stringify(s.marks));
+      }
     } catch (e) {
       console.warn('LocalStorage save failed:', e);
     }
@@ -334,7 +344,7 @@ class DataService {
             this.state.students = remoteStudents;
             this.updateClassStudentCounts();
             this.saveLocalState();
-          } else if (!this.firestoreSynced) {
+          } else if (!snapshot.metadata.fromCache && !this.firestoreSynced) {
             // Seed baseline school classes/subjects/teachers/settings & register students
             this.seedFirestore();
           }
@@ -345,7 +355,7 @@ class DataService {
         }
       );
 
-      // 2. Marks Snapshot
+      // 2. Marks Snapshot (Bi-directional merge — never silently drops entered marks)
       onSnapshot(
         collection(db, 'marks'),
         (snapshot) => {
@@ -355,37 +365,92 @@ class DataService {
           const inFlightList = Array.from(this.inFlightMarks.values());
           const protectedLocalMarks = [...pendingMarks, ...inFlightList];
 
-          const overlayProtected = (base: Mark[]) => {
-            const merged = [...base];
-            for (const lm of protectedLocalMarks) {
-              const idx = merged.findIndex(
-                (m) =>
-                  m.id === lm.id ||
-                  (m.studentId.toUpperCase() === lm.studentId.toUpperCase() &&
-                    m.subjectId === lm.subjectId &&
-                    m.term === lm.term &&
-                    m.academicYear === lm.academicYear)
-              );
-              if (idx >= 0) merged[idx] = lm;
-              else merged.push(lm);
+          const markCompositeKey = (m: Mark) =>
+            `${m.studentId.trim().toUpperCase()}::${m.subjectId}::${m.term}::${m.academicYear}`;
+
+          const protectedIds = new Set(protectedLocalMarks.map((m) => m.id));
+          const protectedKeys = new Set(protectedLocalMarks.map(markCompositeKey));
+
+          const remoteMarks: Mark[] = [];
+          snapshot.forEach((docSnap) => {
+            const raw = docSnap.data() as Mark;
+            if (raw && raw.studentId && raw.subjectId) {
+              remoteMarks.push(raw);
             }
-            return merged;
-          };
+          });
 
           if (!snapshot.empty) {
             this.marksClearedExplicitly = false;
-            const remoteMarks: Mark[] = [];
-            snapshot.forEach((docSnap) => {
-              remoteMarks.push(docSnap.data() as Mark);
-            });
-            this.state.marks = overlayProtected(remoteMarks);
-            this.saveLocalState();
-          } else if (protectedLocalMarks.length > 0) {
-            this.state.marks = overlayProtected([]);
-            this.saveLocalState();
-          } else if (!snapshot.metadata.fromCache && this.marksClearedExplicitly) {
+          }
+
+          if (snapshot.empty && !snapshot.metadata.fromCache && this.marksClearedExplicitly && protectedLocalMarks.length === 0) {
             this.state.marks = [];
             this.saveLocalState();
+            return;
+          }
+
+          const merged: Mark[] = [...remoteMarks];
+          const remoteIds = new Set(remoteMarks.map((m) => m.id));
+          const remoteKeys = new Set(remoteMarks.map(markCompositeKey));
+
+          // Overlay protected local marks (pending offline queue + in-flight writes)
+          for (const lm of protectedLocalMarks) {
+            const lmKey = markCompositeKey(lm);
+            const idx = merged.findIndex(
+              (m) => m.id === lm.id || markCompositeKey(m) === lmKey
+            );
+            if (idx >= 0) merged[idx] = lm;
+            else merged.push(lm);
+          }
+
+          // Preserve any existing local marks not yet present in remoteMarks (or newer locally),
+          // and auto-heal Cloud Firestore by re-queuing/uploading missing local marks
+          const missingFromServer: Mark[] = [];
+          if (!this.marksClearedExplicitly) {
+            for (const existingLocal of this.state.marks) {
+              const localKey = markCompositeKey(existingLocal);
+              const idx = merged.findIndex(
+                (m) => m.id === existingLocal.id || markCompositeKey(m) === localKey
+              );
+              if (idx === -1) {
+                merged.push(existingLocal);
+                if (!remoteIds.has(existingLocal.id) && !remoteKeys.has(localKey)) {
+                  missingFromServer.push(existingLocal);
+                }
+              } else if (!protectedIds.has(existingLocal.id) && !protectedKeys.has(localKey)) {
+                const mergedTime = new Date(merged[idx].updatedAt || merged[idx].createdAt || 0).getTime();
+                const localTime = new Date(existingLocal.updatedAt || existingLocal.createdAt || 0).getTime();
+                if (localTime > mergedTime) {
+                  merged[idx] = existingLocal;
+                  missingFromServer.push(existingLocal);
+                }
+              }
+            }
+          }
+
+          this.state.marks = merged;
+          this.saveLocalState();
+
+          // Heal Firestore if server snapshot is missing any locally entered marks
+          if (!snapshot.metadata.fromCache && missingFromServer.length > 0) {
+            const currentlyOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
+            const now = new Date().toISOString();
+            for (const mk of missingFromServer) {
+              this.enqueueOfflineItem(
+                {
+                  id: mk.id,
+                  type: 'mark',
+                  name: `${mk.studentName} ${mk.surname} • ${mk.subjectName} (${mk.percentage}%)`,
+                  data: mk,
+                  timestamp: mk.updatedAt || mk.createdAt || now,
+                },
+                true
+              );
+            }
+            this.saveOfflineQueue();
+            if (currentlyOnline) {
+              this.syncPendingOfflineQueue();
+            }
           }
         },
         (error) => {
@@ -468,21 +533,21 @@ class DataService {
         await setDoc(doc(db, 'students', st.id), st);
       }
       for (const m of this.state.marks) {
-        await setDoc(doc(db, 'marks', m.id), m);
+        await setDoc(doc(db, 'marks', m.id), m, { merge: true });
       }
       for (const c of this.state.classes) {
-        await setDoc(doc(db, 'classes', c.id), c);
+        await setDoc(doc(db, 'classes', c.id), c, { merge: true });
       }
       for (const s of this.state.subjects) {
-        await setDoc(doc(db, 'subjects', s.id), s);
+        await setDoc(doc(db, 'subjects', s.id), s, { merge: true });
       }
       for (const t of this.state.teachers) {
-        await setDoc(doc(db, 'teachers', t.id), t);
+        await setDoc(doc(db, 'teachers', t.id), t, { merge: true });
       }
       for (const l of this.state.activityLogs) {
         await setDoc(doc(db, 'activityLogs', l.id), l);
       }
-      await setDoc(doc(db, 'settings', 'config'), this.state.settings);
+      await setDoc(doc(db, 'settings', 'config'), this.state.settings, { merge: true });
       console.log('Dadaya High School baseline successfully populated to Cloud Firestore');
     } catch (e) {
       console.warn('Firestore initial seeding note:', e);
@@ -768,16 +833,26 @@ class DataService {
     }
   }
 
-  private enqueueOfflineItem(item: OfflineQueueItem) {
+  private enqueueOfflineItem(item: OfflineQueueItem, silent = false) {
     this.pendingQueue = this.pendingQueue.filter((q) => !(q.id === item.id && q.type === item.type));
     this.pendingQueue.push(item);
-    this.saveOfflineQueue();
-    this.notify();
+    if (!silent) {
+      this.saveOfflineQueue();
+      this.notify();
+    }
   }
 
-  private removeFromOfflineQueue(id: string, type: OfflineQueueItem['type']) {
+  private removeFromOfflineQueue(
+    id: string,
+    type: OfflineQueueItem['type'],
+    expectedTimestamp?: string
+  ) {
     const before = this.pendingQueue.length;
-    this.pendingQueue = this.pendingQueue.filter((q) => !(q.id === id && q.type === type));
+    this.pendingQueue = this.pendingQueue.filter((q) => {
+      if (q.id !== id || q.type !== type) return true;
+      if (expectedTimestamp && q.timestamp !== expectedTimestamp) return true;
+      return false;
+    });
     if (this.pendingQueue.length !== before) {
       this.saveOfflineQueue();
       this.notify();
@@ -1311,7 +1386,7 @@ class DataService {
         };
         targetMark = this.state.marks[existingIdx];
       } else {
-        const deterministicId = `mark-${sanitizeIdPart(student.id)}-${sanitizeIdPart(context.subjectId)}-${sanitizeIdPart(context.term)}-${sanitizeIdPart(context.academicYear)}`.slice(0, 64);
+        const deterministicId = `mark-${sanitizeIdPart(student.id)}-${sanitizeIdPart(context.subjectId)}-${sanitizeIdPart(context.term)}-${sanitizeIdPart(context.academicYear)}`.slice(0, 120);
         const newMark: Mark = {
           id: deterministicId,
           studentId: student.id,
@@ -1344,24 +1419,26 @@ class DataService {
         timestamp: now,
       };
 
+      // Write-ahead queue persistence BEFORE network write so zero marks are ever lost on reload/tab close
       this.marksClearedExplicitly = false;
       this.inFlightMarks.set(targetMark.id, targetMark);
+      this.enqueueOfflineItem(queueItem, true);
 
       if (!currentlyOnline) {
-        // Offline mode: persist in local offline queue for automatic cloud sync when online
         this.inFlightMarks.delete(targetMark.id);
-        this.enqueueOfflineItem(queueItem);
       } else {
-        // Online mode: sync to Cloud Firestore with offline queue fallback on failure
         setDoc(doc(db, 'marks', targetMark.id), targetMark)
           .then(() => {
-            this.inFlightMarks.delete(targetMark.id);
-            this.removeFromOfflineQueue(targetMark.id, 'mark');
+            if (this.inFlightMarks.get(targetMark.id)?.updatedAt === now) {
+              this.inFlightMarks.delete(targetMark.id);
+            }
+            this.removeFromOfflineQueue(targetMark.id, 'mark', now);
           })
           .catch((err) => {
-            console.warn('Firestore mark sync note, queuing for offline sync:', err);
-            this.inFlightMarks.delete(targetMark.id);
-            this.enqueueOfflineItem(queueItem);
+            console.warn('Firestore mark sync note, retained in offline queue:', err);
+            if (this.inFlightMarks.get(targetMark.id)?.updatedAt === now) {
+              this.inFlightMarks.delete(targetMark.id);
+            }
           });
       }
 
@@ -1371,7 +1448,7 @@ class DataService {
     if (savedCount > 0) {
       // Automatically synchronize current term to the term of the marks entered recently
       this.state.settings.currentTerm = context.term;
-      setDoc(doc(db, 'settings', 'config'), this.state.settings).catch((err) => {
+      setDoc(doc(db, 'settings', 'config'), this.state.settings, { merge: true }).catch((err) => {
         console.warn('Firestore settings sync note:', err);
       });
 
@@ -1381,6 +1458,7 @@ class DataService {
         action: `Marks updated - ${className}`,
         details: `${subjectName} • ${context.term} marks entered for ${savedCount} students${!currentlyOnline ? ' (Offline Mode - Queued for sync)' : ''}`,
       });
+      this.saveOfflineQueue();
       this.saveLocalState();
     }
 
@@ -1462,20 +1540,23 @@ class DataService {
 
     this.marksClearedExplicitly = false;
     this.inFlightMarks.set(mark.id, mark);
+    this.enqueueOfflineItem(queueItem);
 
     if (!currentlyOnline) {
       this.inFlightMarks.delete(mark.id);
-      this.enqueueOfflineItem(queueItem);
     } else {
       setDoc(doc(db, 'marks', markId), mark)
         .then(() => {
-          this.inFlightMarks.delete(mark.id);
-          this.removeFromOfflineQueue(markId, 'mark');
+          if (this.inFlightMarks.get(mark.id)?.updatedAt === now) {
+            this.inFlightMarks.delete(mark.id);
+          }
+          this.removeFromOfflineQueue(markId, 'mark', now);
         })
         .catch((err) => {
-          console.warn('Firestore status write note, queuing for offline sync:', err);
-          this.inFlightMarks.delete(mark.id);
-          this.enqueueOfflineItem(queueItem);
+          console.warn('Firestore status write note, retained in offline queue:', err);
+          if (this.inFlightMarks.get(mark.id)?.updatedAt === now) {
+            this.inFlightMarks.delete(mark.id);
+          }
         });
     }
 
@@ -1491,6 +1572,11 @@ class DataService {
     this.state.marks = [];
     this.pendingQueue = this.pendingQueue.filter((q) => q.type !== 'mark');
     this.saveOfflineQueue();
+    try {
+      localStorage.removeItem(MARKS_BACKUP_KEY);
+    } catch {
+      // Ignore storage error
+    }
 
     this.logActivity({
       user: authorName,
@@ -1515,16 +1601,11 @@ class DataService {
 
   public async clearAllStudents(authorName = 'Administrator'): Promise<{ deletedCount: number }> {
     const localStudentIds = this.state.students.map((s) => s.id);
-    const localMarkIds = this.state.marks.map((m) => m.id);
     const localCount = localStudentIds.length;
 
-    this.marksClearedExplicitly = true;
-    this.inFlightMarks.clear();
+    // Preserve all entered marks in the database even when student roster is cleared
     this.state.students = [];
-    this.state.marks = [];
-    this.pendingQueue = this.pendingQueue.filter(
-      (q) => q.type !== 'student' && q.type !== 'mark'
-    );
+    this.pendingQueue = this.pendingQueue.filter((q) => q.type !== 'student');
     this.updateClassStudentCounts();
     this.saveOfflineQueue();
 
@@ -1532,27 +1613,19 @@ class DataService {
       user: authorName,
       role: 'admin',
       action: 'All learner records cleared',
-      details: `Removed ${localCount} learner record(s) across all classes`,
+      details: `Removed ${localCount} learner record(s) across all classes (entered marks preserved)`,
     });
     this.saveLocalState();
 
-    await Promise.all([
-      ...localStudentIds.map((id) =>
+    await Promise.all(
+      localStudentIds.map((id) =>
         deleteDoc(doc(db, 'students', id)).catch((err) => {
           console.warn('Firestore student delete note:', err);
         })
-      ),
-      ...localMarkIds.map((id) =>
-        deleteDoc(doc(db, 'marks', id)).catch((err) => {
-          console.warn('Firestore mark delete note:', err);
-        })
-      ),
-    ]);
+      )
+    );
 
-    const [remoteStudentsDeleted] = await Promise.all([
-      this.purgeRemoteStudentsCollection(),
-      this.purgeRemoteMarksCollection(),
-    ]);
+    const remoteStudentsDeleted = await this.purgeRemoteStudentsCollection();
 
     return { deletedCount: Math.max(localCount, remoteStudentsDeleted) };
   }
@@ -1835,16 +1908,15 @@ class DataService {
     return this.state.settings;
   }
 
-  // --- Demo Reset ---
+  // --- Demo Reset (Preserves all entered marks) ---
   public async resetToDemoData(): Promise<void> {
-    this.marksClearedExplicitly = true;
-    this.inFlightMarks.clear();
+    const preservedMarks = [...this.state.marks];
     this.state = {
       students: initialStudents,
       teachers: initialTeachers,
       classes: initialClasses,
       subjects: initialSubjects,
-      marks: initialMarks,
+      marks: preservedMarks,
       settings: initialSettings,
       activityLogs: [
         {
@@ -1852,7 +1924,7 @@ class DataService {
           user: 'System',
           role: 'admin',
           action: 'Dataset reset to official Lower 6 register',
-          details: 'Restored 88 official Lower 6 learners exclusively and cleared entered marks',
+          details: 'Restored official Lower 6 learners and settings while preserving all entered marks',
           timestamp: new Date().toLocaleString('en-GB', {
             day: '2-digit',
             month: 'short',
@@ -1863,15 +1935,10 @@ class DataService {
         },
       ],
     };
-    this.pendingQueue = this.pendingQueue.filter(
-      (q) => q.type !== 'student' && q.type !== 'mark'
-    );
+    this.pendingQueue = this.pendingQueue.filter((q) => q.type !== 'student');
     this.saveOfflineQueue();
     this.saveLocalState();
-    await Promise.all([
-      this.purgeRemoteStudentsCollection(),
-      this.purgeRemoteMarksCollection(),
-    ]);
+    await this.purgeRemoteStudentsCollection();
     await this.seedFirestore();
   }
 }

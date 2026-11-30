@@ -102,12 +102,96 @@ export const FeedMarksView: React.FC<FeedMarksViewProps> = ({
   const [lastSavedTime, setLastSavedTime] = useState<string | null>(null);
   const debounceTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const activeTypingKeysRef = useRef<Set<string>>(new Set());
+  const pendingAutoSavesRef = useRef<
+    Map<
+      string,
+      {
+        studentId: string;
+        markStr: string;
+        classId: string;
+        subjectId: string;
+        term: 'Term 1' | 'Term 2' | 'Term 3';
+      }
+    >
+  >(new Map());
+
+  const flushAllPendingAutoSaves = React.useCallback(() => {
+    Object.values(debounceTimersRef.current).forEach((timer) => clearTimeout(timer));
+    debounceTimersRef.current = {};
+
+    if (pendingAutoSavesRef.current.size === 0) return;
+
+    const grouped = new Map<
+      string,
+      {
+        classId: string;
+        subjectId: string;
+        term: 'Term 1' | 'Term 2' | 'Term 3';
+        items: Array<{ studentId: string; mark: number; status: MarkStatus }>;
+      }
+    >();
+
+    pendingAutoSavesRef.current.forEach((entry, draftKey) => {
+      activeTypingKeysRef.current.delete(draftKey);
+      const trimmed = entry.markStr.trim();
+      if (!/^\d+$/.test(trimmed)) return;
+      const num = Number(trimmed);
+      if (!Number.isFinite(num) || num < 0 || num > 100) return;
+
+      const groupKey = `${entry.classId}::${entry.subjectId}::${entry.term}`;
+      if (!grouped.has(groupKey)) {
+        grouped.set(groupKey, {
+          classId: entry.classId,
+          subjectId: entry.subjectId,
+          term: entry.term,
+          items: [],
+        });
+      }
+      grouped.get(groupKey)!.items.push({
+        studentId: entry.studentId,
+        mark: num,
+        status: 'Saved',
+      });
+    });
+
+    pendingAutoSavesRef.current.clear();
+
+    const teacherName = currentTeacher?.title || currentUser?.displayName || 'Mr. Gunda';
+    const teacherId = currentTeacher?.id || 'tch-gunda';
+
+    grouped.forEach((group) => {
+      if (group.items.length > 0) {
+        dataService.saveMarksBatch(group.items, {
+          classId: group.classId,
+          subjectId: group.subjectId,
+          term: group.term,
+          academicYear: settings.currentAcademicYear,
+          teacherId,
+          teacherName,
+        });
+      }
+    });
+  }, [currentTeacher, currentUser, settings.currentAcademicYear]);
 
   useEffect(() => {
-    return () => {
-      Object.values(debounceTimersRef.current).forEach((timer) => clearTimeout(timer));
+    const handleVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        flushAllPendingAutoSaves();
+      }
     };
-  }, []);
+    const handleBeforeUnload = () => {
+      flushAllPendingAutoSaves();
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    window.addEventListener('pagehide', handleBeforeUnload);
+    return () => {
+      flushAllPendingAutoSaves();
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+      window.removeEventListener('pagehide', handleBeforeUnload);
+    };
+  }, [flushAllPendingAutoSaves]);
 
   const classStudents = dataService.getStudents({ classId: selectedClassId, status: 'Active' });
 
@@ -183,6 +267,7 @@ export const FeedMarksView: React.FC<FeedMarksViewProps> = ({
   ) => {
     const draftKey = `${targetClassId}::${targetSubjectId}::${targetTerm}::${studentId}`;
     activeTypingKeysRef.current.delete(draftKey);
+    pendingAutoSavesRef.current.delete(draftKey);
 
     if (markStr.trim() === '') return;
     if (!/^\d+$/.test(markStr.trim())) {
@@ -255,6 +340,7 @@ export const FeedMarksView: React.FC<FeedMarksViewProps> = ({
     const val = rawVal.trim();
     if (val === '') {
       activeTypingKeysRef.current.delete(draftKey);
+      pendingAutoSavesRef.current.delete(draftKey);
       if (debounceTimersRef.current[draftKey]) {
         clearTimeout(debounceTimersRef.current[draftKey]);
         delete debounceTimersRef.current[draftKey];
@@ -308,11 +394,18 @@ export const FeedMarksView: React.FC<FeedMarksViewProps> = ({
     const snapClassId = selectedClassId;
     const snapSubjectId = selectedSubjectId;
     const snapTerm = selectedTerm;
+    pendingAutoSavesRef.current.set(draftKey, {
+      studentId,
+      markStr: normalized,
+      classId: snapClassId,
+      subjectId: snapSubjectId,
+      term: snapTerm,
+    });
     setAutoSaveState('saving');
     debounceTimersRef.current[draftKey] = setTimeout(() => {
       delete debounceTimersRef.current[draftKey];
       performAutoSave(studentId, normalized, snapClassId, snapSubjectId, snapTerm);
-    }, 400);
+    }, 250);
   };
 
   const handleMarkBlur = (studentId: string) => {
@@ -326,10 +419,12 @@ export const FeedMarksView: React.FC<FeedMarksViewProps> = ({
       performAutoSave(studentId, currentItem.mark, selectedClassId, selectedSubjectId, selectedTerm);
     } else {
       activeTypingKeysRef.current.delete(draftKey);
+      pendingAutoSavesRef.current.delete(draftKey);
     }
   };
 
   const handleSaveMarks = (targetStatus: MarkStatus = 'Saved') => {
+    flushAllPendingAutoSaves();
     setIsSubmitting(true);
     setFeedback({ type: null, message: '' });
 
@@ -512,7 +607,10 @@ export const FeedMarksView: React.FC<FeedMarksViewProps> = ({
             </label>
             <select
               value={selectedClassId}
-              onChange={(e) => setSelectedClassId(e.target.value)}
+              onChange={(e) => {
+                flushAllPendingAutoSaves();
+                setSelectedClassId(e.target.value);
+              }}
               className="w-full px-3 py-2 text-xs sm:text-sm font-semibold rounded-xl border border-slate-200 bg-white text-slate-900 focus:ring-2 focus:ring-[#1557B0] focus:outline-hidden"
             >
               {classes.map((cls) => (
@@ -529,7 +627,10 @@ export const FeedMarksView: React.FC<FeedMarksViewProps> = ({
             </label>
             <select
               value={selectedSubjectId}
-              onChange={(e) => setSelectedSubjectId(e.target.value)}
+              onChange={(e) => {
+                flushAllPendingAutoSaves();
+                setSelectedSubjectId(e.target.value);
+              }}
               className="w-full px-3 py-2 text-xs sm:text-sm font-semibold rounded-xl border border-slate-200 bg-white text-slate-900 focus:ring-2 focus:ring-[#1557B0] focus:outline-hidden"
             >
               {availableSubjects.map((sub) => {
@@ -552,6 +653,7 @@ export const FeedMarksView: React.FC<FeedMarksViewProps> = ({
             <select
               value={selectedTerm}
               onChange={(e) => {
+                flushAllPendingAutoSaves();
                 hasManualTermRef.current = true;
                 setSelectedTerm(e.target.value as any);
               }}
@@ -575,6 +677,7 @@ export const FeedMarksView: React.FC<FeedMarksViewProps> = ({
                   key={`${group.subjectId}-${group.term}`}
                   type="button"
                   onClick={() => {
+                    flushAllPendingAutoSaves();
                     hasManualTermRef.current = true;
                     setSelectedSubjectId(group.subjectId);
                     setSelectedTerm(group.term);
