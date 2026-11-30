@@ -32,8 +32,6 @@ import {
 
 const STORAGE_KEY = 'dadaya_portal_db_v6_lowersix_streams';
 const OFFLINE_QUEUE_KEY = 'dadaya_offline_enrollment_queue_v1';
-const MARKS_PURGE_KEY = 'dadaya_marks_cleared_20261127_v1';
-const LOWER6_EXCLUSIVE_REPLACE_KEY = 'dadaya_lower6_exclusive_20261128_v5';
 
 export interface OfflineQueueItem {
   id: string;
@@ -58,6 +56,8 @@ class DataService {
   private listeners: Set<() => void> = new Set();
   private firestoreSynced: boolean = false;
   private pendingQueue: OfflineQueueItem[] = [];
+  private inFlightMarks: Map<string, Mark> = new Map();
+  private marksClearedExplicitly: boolean = false;
   private isOnline: boolean = typeof navigator !== 'undefined' ? navigator.onLine : true;
   private isSyncingQueue: boolean = false;
 
@@ -132,64 +132,48 @@ class DataService {
             }
           }
 
-          // Clear previously entered marks once during this release migration
-          const marksAlreadyPurged = localStorage.getItem(MARKS_PURGE_KEY) === 'done';
-          if (!marksAlreadyPurged) {
+          // Safely ensure required Lower 6 students exist without deleting any existing students or marks
+          let addedOrUpdatedAny = false;
+          if (!Array.isArray(parsed.marks)) {
             parsed.marks = [];
           }
-
-          // Replace students exclusively with the Lower 6 register once (no credentials outside this list)
-          const exclusiveRegisterApplied =
-            localStorage.getItem(LOWER6_EXCLUSIVE_REPLACE_KEY) === 'done';
-          if (!exclusiveRegisterApplied) {
-            parsed.students = [...initialStudents];
-            parsed.marks = [];
+          for (const reqId of ['DHS117', 'DHS205', 'DHS218', 'DHS219']) {
+            const target = initialStudents.find((s) => s.id === reqId);
+            if (
+              target &&
+              !(parsed.students as Student[]).some(
+                (s) => s.id.toUpperCase() === reqId
+              )
+            ) {
+              parsed.students.push(target);
+              addedOrUpdatedAny = true;
+            }
+          }
+          // Fix spelling for DHS117 (Liberty Chibaya) if cached locally with typo
+          parsed.students = (parsed.students as Student[]).map((s) => {
+            if (
+              s.id.toUpperCase() === 'DHS117' &&
+              (s.name === 'Libert' ||
+                s.password === 'libert@117' ||
+                s.email === 'libert.chibaya@student.dadaya.ac.zw')
+            ) {
+              addedOrUpdatedAny = true;
+              return {
+                ...s,
+                name: 'Liberty',
+                password: s.password === 'libert@117' || !s.password ? 'liberty@117' : s.password,
+                email: 'liberty.chibaya@student.dadaya.ac.zw',
+              };
+            }
+            return s;
+          });
+          if (addedOrUpdatedAny) {
             parsed.classes = (parsed.classes as SchoolClass[]).map((c) => ({
               ...c,
-              studentCount: initialStudents.filter(
+              studentCount: (parsed.students as Student[]).filter(
                 (s) => s.classId === c.id && s.status === 'Active'
               ).length,
             }));
-          } else {
-            let addedOrUpdatedAny = false;
-            for (const reqId of ['DHS117', 'DHS205', 'DHS218', 'DHS219']) {
-              const target = initialStudents.find((s) => s.id === reqId);
-              if (
-                target &&
-                !(parsed.students as Student[]).some(
-                  (s) => s.id.toUpperCase() === reqId
-                )
-              ) {
-                parsed.students.push(target);
-                addedOrUpdatedAny = true;
-              }
-            }
-            // Fix spelling for DHS117 (Liberty Chibaya) if cached locally with typo
-            parsed.students = (parsed.students as Student[]).map((s) => {
-              if (
-                s.id.toUpperCase() === 'DHS117' &&
-                (s.name === 'Libert' ||
-                  s.password === 'libert@117' ||
-                  s.email === 'libert.chibaya@student.dadaya.ac.zw')
-              ) {
-                addedOrUpdatedAny = true;
-                return {
-                  ...s,
-                  name: 'Liberty',
-                  password: s.password === 'libert@117' || !s.password ? 'liberty@117' : s.password,
-                  email: 'liberty.chibaya@student.dadaya.ac.zw',
-                };
-              }
-              return s;
-            });
-            if (addedOrUpdatedAny) {
-              parsed.classes = (parsed.classes as SchoolClass[]).map((c) => ({
-                ...c,
-                studentCount: (parsed.students as Student[]).filter(
-                  (s) => s.classId === c.id && s.status === 'Active'
-                ).length,
-              }));
-            }
           }
 
           // Migrate settings: remove headmasterName and upgrade grading scale (remove U, add E, O, F)
@@ -292,53 +276,6 @@ class DataService {
   // --- Real-Time Firestore Synchronization ---
   private async initFirestoreSync() {
     try {
-      // One-time clear of previously entered marks in Firestore & offline queue
-      const needsMarksPurge =
-        typeof localStorage !== 'undefined' && localStorage.getItem(MARKS_PURGE_KEY) !== 'done';
-      if (needsMarksPurge) {
-        this.state.marks = [];
-        this.pendingQueue = this.pendingQueue.filter((q) => q.type !== 'mark');
-        this.saveOfflineQueue();
-        this.saveLocalState();
-        await this.purgeRemoteMarksCollection();
-        if (typeof localStorage !== 'undefined') {
-          localStorage.setItem(MARKS_PURGE_KEY, 'done');
-        }
-      }
-
-      // One-time exclusive replacement of students with Lower 6 register in local state & Cloud Firestore
-      const needsExclusiveRegister =
-        typeof localStorage !== 'undefined' &&
-        localStorage.getItem(LOWER6_EXCLUSIVE_REPLACE_KEY) !== 'done';
-      if (needsExclusiveRegister) {
-        this.state.students = [...initialStudents];
-        this.state.marks = [];
-        this.pendingQueue = this.pendingQueue.filter(
-          (q) => q.type !== 'student' && q.type !== 'mark'
-        );
-        this.updateClassStudentCounts();
-        this.saveOfflineQueue();
-        this.saveLocalState();
-
-        await Promise.all([
-          this.purgeRemoteStudentsCollection(),
-          this.purgeRemoteMarksCollection(),
-        ]);
-
-        for (let i = 0; i < initialStudents.length; i += 15) {
-          const chunk = initialStudents.slice(i, i + 15);
-          await Promise.all(chunk.map((st) => setDoc(doc(db, 'students', st.id), st)));
-        }
-        for (let i = 0; i < this.state.classes.length; i += 10) {
-          const chunk = this.state.classes.slice(i, i + 10);
-          await Promise.all(chunk.map((c) => setDoc(doc(db, 'classes', c.id), c)));
-        }
-
-        if (typeof localStorage !== 'undefined') {
-          localStorage.setItem(LOWER6_EXCLUSIVE_REPLACE_KEY, 'done');
-        }
-      }
-
       // Sync any leftover offline records/marks from a previous offline session
       if ((typeof navigator === 'undefined' || navigator.onLine) && this.pendingQueue.length > 0) {
         this.syncPendingOfflineQueue();
@@ -404,29 +341,39 @@ class DataService {
           const pendingMarks = this.pendingQueue
             .filter((q) => q.type === 'mark' && q.data)
             .map((q) => q.data as Mark);
+          const inFlightList = Array.from(this.inFlightMarks.values());
+          const protectedLocalMarks = [...pendingMarks, ...inFlightList];
+
+          const overlayProtected = (base: Mark[]) => {
+            const merged = [...base];
+            for (const lm of protectedLocalMarks) {
+              const idx = merged.findIndex(
+                (m) =>
+                  m.id === lm.id ||
+                  (m.studentId.toUpperCase() === lm.studentId.toUpperCase() &&
+                    m.subjectId === lm.subjectId &&
+                    m.term === lm.term &&
+                    m.academicYear === lm.academicYear)
+              );
+              if (idx >= 0) merged[idx] = lm;
+              else merged.push(lm);
+            }
+            return merged;
+          };
 
           if (!snapshot.empty) {
+            this.marksClearedExplicitly = false;
             const remoteMarks: Mark[] = [];
             snapshot.forEach((docSnap) => {
               remoteMarks.push(docSnap.data() as Mark);
             });
-            // Overlay pending offline marks so server snapshots never erase offline work before sync completes
-            for (const pm of pendingMarks) {
-              const idx = remoteMarks.findIndex(
-                (m) =>
-                  m.id === pm.id ||
-                  (m.studentId === pm.studentId &&
-                    m.subjectId === pm.subjectId &&
-                    m.term === pm.term &&
-                    m.academicYear === pm.academicYear)
-              );
-              if (idx >= 0) remoteMarks[idx] = pm;
-              else remoteMarks.push(pm);
-            }
-            this.state.marks = remoteMarks;
+            this.state.marks = overlayProtected(remoteMarks);
             this.saveLocalState();
-          } else if (!snapshot.metadata.fromCache && (this.state.marks.length > 0 || pendingMarks.length > 0)) {
-            this.state.marks = pendingMarks;
+          } else if (protectedLocalMarks.length > 0) {
+            this.state.marks = overlayProtected([]);
+            this.saveLocalState();
+          } else if (!snapshot.metadata.fromCache && this.marksClearedExplicitly) {
+            this.state.marks = [];
             this.saveLocalState();
           }
         },
@@ -477,6 +424,24 @@ class DataService {
         },
         (error) => {
           console.warn('Firestore logs subscription notice:', error.message);
+        }
+      );
+
+      // 5. Settings Snapshot (keeps currentTerm / currentAcademicYear / gradeBoundaries synced)
+      onSnapshot(
+        doc(db, 'settings', 'config'),
+        (docSnap) => {
+          if (docSnap.exists()) {
+            const remoteSettings = docSnap.data() as Partial<SchoolSettings>;
+            this.state.settings = {
+              ...this.state.settings,
+              ...remoteSettings,
+            };
+            this.saveLocalState();
+          }
+        },
+        (error) => {
+          console.warn('Firestore settings subscription notice:', error.message);
         }
       );
     } catch (e) {
@@ -1229,7 +1194,8 @@ class DataService {
       list = list.filter((m) => m.academicYear === filters.academicYear);
     }
     if (filters?.studentId) {
-      list = list.filter((m) => m.studentId === filters.studentId);
+      const targetStudentId = filters.studentId.trim().toUpperCase();
+      list = list.filter((m) => m.studentId.trim().toUpperCase() === targetStudentId);
     }
     return list;
   }
@@ -1284,7 +1250,7 @@ class DataService {
 
       const existingIdx = this.state.marks.findIndex(
         (m) =>
-          m.studentId === item.studentId &&
+          m.studentId.trim().toUpperCase() === student.id.trim().toUpperCase() &&
           m.subjectId === context.subjectId &&
           m.term === context.term &&
           m.academicYear === context.academicYear
@@ -1339,17 +1305,23 @@ class DataService {
         timestamp: now,
       };
 
+      this.marksClearedExplicitly = false;
+      this.inFlightMarks.set(targetMark.id, targetMark);
+
       if (!currentlyOnline) {
         // Offline mode: persist in local offline queue for automatic cloud sync when online
+        this.inFlightMarks.delete(targetMark.id);
         this.enqueueOfflineItem(queueItem);
       } else {
         // Online mode: sync to Cloud Firestore with offline queue fallback on failure
         setDoc(doc(db, 'marks', targetMark.id), targetMark)
           .then(() => {
+            this.inFlightMarks.delete(targetMark.id);
             this.removeFromOfflineQueue(targetMark.id, 'mark');
           })
           .catch((err) => {
             console.warn('Firestore mark sync note, queuing for offline sync:', err);
+            this.inFlightMarks.delete(targetMark.id);
             this.enqueueOfflineItem(queueItem);
           });
       }
@@ -1360,6 +1332,9 @@ class DataService {
     if (savedCount > 0) {
       // Automatically synchronize current term to the term of the marks entered recently
       this.state.settings.currentTerm = context.term;
+      setDoc(doc(db, 'settings', 'config'), this.state.settings).catch((err) => {
+        console.warn('Firestore settings sync note:', err);
+      });
 
       this.logActivity({
         user: context.teacherName,
@@ -1386,8 +1361,9 @@ class DataService {
     const validTerms = ['Term 1', 'Term 2', 'Term 3'];
 
     if (studentId) {
+      const targetStudentId = studentId.trim().toUpperCase();
       const studentMarks = this.state.marks
-        .filter((m) => m.studentId === studentId && validTerms.includes(m.term))
+        .filter((m) => m.studentId.trim().toUpperCase() === targetStudentId && validTerms.includes(m.term))
         .sort((a, b) => {
           const tA = new Date(a.updatedAt || a.createdAt || 0).getTime();
           const tB = new Date(b.updatedAt || b.createdAt || 0).getTime();
@@ -1445,15 +1421,21 @@ class DataService {
       timestamp: now,
     };
 
+    this.marksClearedExplicitly = false;
+    this.inFlightMarks.set(mark.id, mark);
+
     if (!currentlyOnline) {
+      this.inFlightMarks.delete(mark.id);
       this.enqueueOfflineItem(queueItem);
     } else {
       setDoc(doc(db, 'marks', markId), mark)
         .then(() => {
+          this.inFlightMarks.delete(mark.id);
           this.removeFromOfflineQueue(markId, 'mark');
         })
         .catch((err) => {
           console.warn('Firestore status write note, queuing for offline sync:', err);
+          this.inFlightMarks.delete(mark.id);
           this.enqueueOfflineItem(queueItem);
         });
     }
@@ -1465,6 +1447,8 @@ class DataService {
     const localIds = this.state.marks.map((m) => m.id);
     const localCount = localIds.length;
 
+    this.marksClearedExplicitly = true;
+    this.inFlightMarks.clear();
     this.state.marks = [];
     this.pendingQueue = this.pendingQueue.filter((q) => q.type !== 'mark');
     this.saveOfflineQueue();
@@ -1495,6 +1479,8 @@ class DataService {
     const localMarkIds = this.state.marks.map((m) => m.id);
     const localCount = localStudentIds.length;
 
+    this.marksClearedExplicitly = true;
+    this.inFlightMarks.clear();
     this.state.students = [];
     this.state.marks = [];
     this.pendingQueue = this.pendingQueue.filter(
@@ -1569,7 +1555,8 @@ class DataService {
     if (scored.length === 0) return { position: 0, total: classmates.length, label: '—' };
 
     scored.sort((a, b) => b.average - a.average);
-    const rankIndex = scored.findIndex((s) => s.studentId === studentId);
+    const targetStudentId = studentId.trim().toUpperCase();
+    const rankIndex = scored.findIndex((s) => s.studentId.trim().toUpperCase() === targetStudentId);
     if (rankIndex === -1) {
       return { position: 0, total: classmates.length, label: '—' };
     }
@@ -1598,7 +1585,8 @@ class DataService {
         : undefined);
     if (!student) return null;
 
-    const marks = this.getMarks({ studentId, term, academicYear });
+    const yearFiltered = this.getMarks({ studentId: student.id, term, academicYear });
+    const marks = yearFiltered.length > 0 ? yearFiltered : this.getMarks({ studentId: student.id, term });
 
     const subjectRecords = marks.map((m) => ({
       subjectId: m.subjectId,
@@ -1680,14 +1668,16 @@ class DataService {
       targetStudents = targetStudents.filter((s) => filter.assignedClassIds!.includes(s.classId));
     }
 
-    const allMarks = this.getMarks({ term: currentTerm, academicYear: currentYear });
+    const yearMarks = this.getMarks({ term: currentTerm, academicYear: currentYear });
+    const allMarks = yearMarks.length > 0 ? yearMarks : this.getMarks({ term: currentTerm });
 
     let completedCount = 0;
     let pendingCount = 0;
     let awaitingApprovalCount = 0;
 
     targetStudents.forEach((st) => {
-      const stMarks = allMarks.filter((m) => m.studentId === st.id);
+      const stIdUpper = st.id.trim().toUpperCase();
+      const stMarks = allMarks.filter((m) => m.studentId.trim().toUpperCase() === stIdUpper);
       if (stMarks.length === 0) {
         pendingCount++;
       } else {
@@ -1719,7 +1709,8 @@ class DataService {
     term: 'Term 1' | 'Term 2' | 'Term 3' = this.state.settings.currentTerm,
     academicYear: string = this.state.settings.currentAcademicYear
   ) {
-    const marks = this.getMarks({ studentId, term, academicYear });
+    const yearFiltered = this.getMarks({ studentId, term, academicYear });
+    const marks = yearFiltered.length > 0 ? yearFiltered : this.getMarks({ studentId, term });
     const total = marks.reduce((sum, m) => sum + m.percentage, 0);
     const average = marks.length > 0 ? Math.round(total / marks.length) : 0;
 
@@ -1801,6 +1792,8 @@ class DataService {
 
   // --- Demo Reset ---
   public async resetToDemoData(): Promise<void> {
+    this.marksClearedExplicitly = true;
+    this.inFlightMarks.clear();
     this.state = {
       students: initialStudents,
       teachers: initialTeachers,

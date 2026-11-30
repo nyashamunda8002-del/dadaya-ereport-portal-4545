@@ -14,7 +14,7 @@ import {
 
 interface FeedMarksViewProps {
   initialClassId?: string;
-  onOpenReportCard?: (studentId: string) => void;
+  onOpenReportCard?: (studentId: string, term?: string) => void;
 }
 
 export const FeedMarksView: React.FC<FeedMarksViewProps> = ({
@@ -22,18 +22,22 @@ export const FeedMarksView: React.FC<FeedMarksViewProps> = ({
   onOpenReportCard,
 }) => {
   const { currentTeacher, currentUser } = useAuth();
-  const [, setRefreshCount] = useState(0);
+  const [refreshCount, setRefreshCount] = useState(0);
   const [isOnline, setIsOnline] = useState<boolean>(() => dataService.getIsOnline());
   const [pendingMarkCount, setPendingMarkCount] = useState<number>(() =>
     dataService.getPendingMarkSyncCount()
   );
   const [isSyncingQueue, setIsSyncingQueue] = useState(false);
+  const hasManualTermRef = useRef(false);
 
   useEffect(() => {
     return dataService.subscribe(() => {
       setRefreshCount((c) => c + 1);
       setIsOnline(dataService.getIsOnline());
       setPendingMarkCount(dataService.getPendingMarkSyncCount());
+      if (!hasManualTermRef.current) {
+        setSelectedTerm(dataService.getMostRecentTerm());
+      }
     });
   }, []);
 
@@ -83,8 +87,8 @@ export const FeedMarksView: React.FC<FeedMarksViewProps> = ({
     }
   }, [selectedClassId]);
 
-  const [selectedTerm, setSelectedTerm] = useState<'Term 1' | 'Term 2' | 'Term 3'>(
-    settings.currentTerm || 'Term 1'
+  const [selectedTerm, setSelectedTerm] = useState<'Term 1' | 'Term 2' | 'Term 3'>(() =>
+    dataService.getMostRecentTerm()
   );
 
   const [marksDraft, setMarksDraft] = useState<Record<string, { mark: string; status: MarkStatus }>>({});
@@ -96,41 +100,90 @@ export const FeedMarksView: React.FC<FeedMarksViewProps> = ({
   const [autoSaveState, setAutoSaveState] = useState<'idle' | 'saving' | 'saved'>('idle');
   const [savedOffline, setSavedOffline] = useState(false);
   const [lastSavedTime, setLastSavedTime] = useState<string | null>(null);
-  const debounceTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const debounceTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  const activeTypingKeysRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     return () => {
-      if (debounceTimerRef.current) {
-        clearTimeout(debounceTimerRef.current);
-      }
+      Object.values(debounceTimersRef.current).forEach((timer) => clearTimeout(timer));
     };
   }, []);
 
   const classStudents = dataService.getStudents({ classId: selectedClassId, status: 'Active' });
 
+  const classAllMarks = dataService.getMarks({ classId: selectedClassId });
+  const classMarkGroups = React.useMemo(() => {
+    const map = new Map<
+      string,
+      { subjectId: string; subjectName: string; term: 'Term 1' | 'Term 2' | 'Term 3'; count: number }
+    >();
+    classAllMarks.forEach((m) => {
+      const key = `${m.subjectId}::${m.term}`;
+      const existing = map.get(key);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        map.set(key, {
+          subjectId: m.subjectId,
+          subjectName: m.subjectName,
+          term: m.term,
+          count: 1,
+        });
+      }
+    });
+    return Array.from(map.values());
+  }, [classAllMarks]);
+
   useEffect(() => {
-    const existingMarks = dataService.getMarks({
+    setFeedback({ type: null, message: '' });
+  }, [selectedClassId, selectedSubjectId, selectedTerm]);
+
+  useEffect(() => {
+    const yearMarks = dataService.getMarks({
       classId: selectedClassId,
       subjectId: selectedSubjectId,
       term: selectedTerm,
       academicYear: settings.currentAcademicYear,
     });
+    const existingMarks =
+      yearMarks.length > 0
+        ? yearMarks
+        : dataService.getMarks({
+            classId: selectedClassId,
+            subjectId: selectedSubjectId,
+            term: selectedTerm,
+          });
 
-    const draftMap: Record<string, { mark: string; status: MarkStatus }> = {};
-    classStudents.forEach((st) => {
-      const found = existingMarks.find((m) => m.studentId === st.id);
-      if (found) {
-        draftMap[st.id] = { mark: String(found.percentage), status: found.status };
-      } else {
-        draftMap[st.id] = { mark: '', status: 'Pending' };
-      }
+    setMarksDraft((prev) => {
+      const draftMap: Record<string, { mark: string; status: MarkStatus }> = {};
+      classStudents.forEach((st) => {
+        const draftKey = `${selectedClassId}::${selectedSubjectId}::${selectedTerm}::${st.id}`;
+        if (activeTypingKeysRef.current.has(draftKey) && prev[st.id]) {
+          draftMap[st.id] = prev[st.id];
+          return;
+        }
+        const stIdUpper = st.id.trim().toUpperCase();
+        const found = existingMarks.find((m) => m.studentId.trim().toUpperCase() === stIdUpper);
+        if (found) {
+          draftMap[st.id] = { mark: String(found.percentage), status: found.status };
+        } else {
+          draftMap[st.id] = { mark: '', status: 'Pending' };
+        }
+      });
+      return draftMap;
     });
+  }, [selectedClassId, selectedSubjectId, selectedTerm, refreshCount]);
 
-    setMarksDraft(draftMap);
-    setFeedback({ type: null, message: '' });
-  }, [selectedClassId, selectedSubjectId, selectedTerm]);
+  const performAutoSave = (
+    studentId: string,
+    markStr: string,
+    targetClassId = selectedClassId,
+    targetSubjectId = selectedSubjectId,
+    targetTerm = selectedTerm
+  ) => {
+    const draftKey = `${targetClassId}::${targetSubjectId}::${targetTerm}::${studentId}`;
+    activeTypingKeysRef.current.delete(draftKey);
 
-  const performAutoSave = (studentId: string, markStr: string) => {
     if (markStr.trim() === '') return;
     if (!/^\d+$/.test(markStr.trim())) {
       setAutoSaveState('idle');
@@ -164,9 +217,9 @@ export const FeedMarksView: React.FC<FeedMarksViewProps> = ({
         },
       ],
       {
-        classId: selectedClassId,
-        subjectId: selectedSubjectId,
-        term: selectedTerm,
+        classId: targetClassId,
+        subjectId: targetSubjectId,
+        term: targetTerm,
         academicYear: settings.currentAcademicYear,
         teacherId,
         teacherName,
@@ -179,21 +232,33 @@ export const FeedMarksView: React.FC<FeedMarksViewProps> = ({
       setLastSavedTime(
         new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
       );
-      setMarksDraft((prev) => ({
-        ...prev,
-        [studentId]: {
-          ...prev[studentId],
-          status: 'Saved',
-        },
-      }));
+      if (
+        targetClassId === selectedClassId &&
+        targetSubjectId === selectedSubjectId &&
+        targetTerm === selectedTerm
+      ) {
+        setMarksDraft((prev) => ({
+          ...prev,
+          [studentId]: {
+            ...prev[studentId],
+            status: 'Saved',
+          },
+        }));
+      }
     } else {
       setAutoSaveState('idle');
     }
   };
 
   const handleMarkChange = (studentId: string, rawVal: string) => {
+    const draftKey = `${selectedClassId}::${selectedSubjectId}::${selectedTerm}::${studentId}`;
     const val = rawVal.trim();
     if (val === '') {
+      activeTypingKeysRef.current.delete(draftKey);
+      if (debounceTimersRef.current[draftKey]) {
+        clearTimeout(debounceTimersRef.current[draftKey]);
+        delete debounceTimersRef.current[draftKey];
+      }
       setFeedback((prev) => (prev.type === 'error' ? { type: null, message: '' } : prev));
       setMarksDraft((prev) => ({
         ...prev,
@@ -203,9 +268,6 @@ export const FeedMarksView: React.FC<FeedMarksViewProps> = ({
           status: 'Pending',
         },
       }));
-      if (debounceTimerRef.current) {
-        clearTimeout(debounceTimerRef.current);
-      }
       return;
     }
 
@@ -227,6 +289,7 @@ export const FeedMarksView: React.FC<FeedMarksViewProps> = ({
     }
 
     const normalized = String(num);
+    activeTypingKeysRef.current.add(draftKey);
     setFeedback((prev) => (prev.type === 'error' ? { type: null, message: '' } : prev));
 
     setMarksDraft((prev) => ({
@@ -238,23 +301,31 @@ export const FeedMarksView: React.FC<FeedMarksViewProps> = ({
       },
     }));
 
-    if (debounceTimerRef.current) {
-      clearTimeout(debounceTimerRef.current);
+    if (debounceTimersRef.current[draftKey]) {
+      clearTimeout(debounceTimersRef.current[draftKey]);
     }
 
+    const snapClassId = selectedClassId;
+    const snapSubjectId = selectedSubjectId;
+    const snapTerm = selectedTerm;
     setAutoSaveState('saving');
-    debounceTimerRef.current = setTimeout(() => {
-      performAutoSave(studentId, normalized);
+    debounceTimersRef.current[draftKey] = setTimeout(() => {
+      delete debounceTimersRef.current[draftKey];
+      performAutoSave(studentId, normalized, snapClassId, snapSubjectId, snapTerm);
     }, 400);
   };
 
   const handleMarkBlur = (studentId: string) => {
-    if (debounceTimerRef.current) {
-      clearTimeout(debounceTimerRef.current);
+    const draftKey = `${selectedClassId}::${selectedSubjectId}::${selectedTerm}::${studentId}`;
+    if (debounceTimersRef.current[draftKey]) {
+      clearTimeout(debounceTimersRef.current[draftKey]);
+      delete debounceTimersRef.current[draftKey];
     }
     const currentItem = marksDraft[studentId];
     if (currentItem && currentItem.mark !== '') {
-      performAutoSave(studentId, currentItem.mark);
+      performAutoSave(studentId, currentItem.mark, selectedClassId, selectedSubjectId, selectedTerm);
+    } else {
+      activeTypingKeysRef.current.delete(draftKey);
     }
   };
 
@@ -461,11 +532,16 @@ export const FeedMarksView: React.FC<FeedMarksViewProps> = ({
               onChange={(e) => setSelectedSubjectId(e.target.value)}
               className="w-full px-3 py-2 text-xs sm:text-sm font-semibold rounded-xl border border-slate-200 bg-white text-slate-900 focus:ring-2 focus:ring-[#1557B0] focus:outline-hidden"
             >
-              {availableSubjects.map((sub) => (
-                <option key={sub.id} value={sub.id}>
-                  {sub.name} ({sub.code})
-                </option>
-              ))}
+              {availableSubjects.map((sub) => {
+                const countInTerm = classAllMarks.filter(
+                  (m) => m.subjectId === sub.id && m.term === selectedTerm
+                ).length;
+                return (
+                  <option key={sub.id} value={sub.id}>
+                    {sub.name} ({sub.code}){countInTerm > 0 ? ` — ${countInTerm} entered` : ''}
+                  </option>
+                );
+              })}
             </select>
           </div>
 
@@ -475,7 +551,10 @@ export const FeedMarksView: React.FC<FeedMarksViewProps> = ({
             </label>
             <select
               value={selectedTerm}
-              onChange={(e) => setSelectedTerm(e.target.value as any)}
+              onChange={(e) => {
+                hasManualTermRef.current = true;
+                setSelectedTerm(e.target.value as any);
+              }}
               className="w-full px-3 py-2 text-xs sm:text-sm font-semibold rounded-xl border border-slate-200 bg-white text-slate-900 focus:ring-2 focus:ring-[#1557B0] focus:outline-hidden"
             >
               <option value="Term 1">Term 1</option>
@@ -484,6 +563,34 @@ export const FeedMarksView: React.FC<FeedMarksViewProps> = ({
             </select>
           </div>
         </div>
+
+        {classMarkGroups.length > 0 && (
+          <div className="mt-4 pt-3 border-t border-slate-100 flex flex-wrap items-center gap-2 text-xs">
+            <span className="font-bold text-slate-600">Entered Marks in Class:</span>
+            {classMarkGroups.map((group) => {
+              const isActive =
+                group.subjectId === selectedSubjectId && group.term === selectedTerm;
+              return (
+                <button
+                  key={`${group.subjectId}-${group.term}`}
+                  type="button"
+                  onClick={() => {
+                    hasManualTermRef.current = true;
+                    setSelectedSubjectId(group.subjectId);
+                    setSelectedTerm(group.term);
+                  }}
+                  className={`px-2.5 py-1 rounded-lg font-semibold transition-colors cursor-pointer border ${
+                    isActive
+                      ? 'bg-[#1557B0] text-white border-[#1557B0]'
+                      : 'bg-blue-50 hover:bg-blue-100 text-[#082B63] border-blue-200'
+                  }`}
+                >
+                  {group.subjectName} · {group.term} ({group.count})
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Feedback Banner */}
@@ -586,7 +693,7 @@ export const FeedMarksView: React.FC<FeedMarksViewProps> = ({
                     {onOpenReportCard && (
                       <button
                         type="button"
-                        onClick={() => onOpenReportCard(st.id)}
+                        onClick={() => onOpenReportCard(st.id, selectedTerm)}
                         className="px-3 py-2 text-xs font-bold text-[#1557B0] bg-blue-50 hover:bg-blue-100 rounded-xl transition-colors cursor-pointer min-h-[40px] flex items-center gap-1"
                       >
                         Report Card
@@ -678,7 +785,7 @@ export const FeedMarksView: React.FC<FeedMarksViewProps> = ({
                       <td className="py-2.5 px-3 text-center">
                         <button
                           type="button"
-                          onClick={() => onOpenReportCard && onOpenReportCard(st.id)}
+                          onClick={() => onOpenReportCard && onOpenReportCard(st.id, selectedTerm)}
                           className="px-2.5 py-1 text-xs font-semibold text-[#1557B0] hover:text-[#082B63] hover:underline cursor-pointer"
                           title="View Student Report Card"
                         >

@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import dataService from '../../services/dataService';
 import {
   BarChart3,
@@ -23,12 +23,15 @@ export const AdminReportsView: React.FC<{ onOpenReportCard: (id: string, term?: 
   const classes = dataService.getClasses();
   const settings = dataService.getSettings();
 
+  const [refreshCount, setRefreshCount] = useState(0);
+  const hasManualTermRef = useRef(false);
+
   const [selectedClassId, setSelectedClassId] = useState<string>('all');
   const availableSubjects = selectedClassId === 'all'
     ? dataService.getSubjects()
     : dataService.getSubjectsForClass(selectedClassId);
-  const [selectedTerm, setSelectedTerm] = useState<'Term 1' | 'Term 2' | 'Term 3'>(
-    (settings.currentTerm as 'Term 1' | 'Term 2' | 'Term 3') || 'Term 1'
+  const [selectedTerm, setSelectedTerm] = useState<'Term 1' | 'Term 2' | 'Term 3'>(() =>
+    dataService.getMostRecentTerm()
   );
   const [selectedAcademicYear, setSelectedAcademicYear] = useState<string>(
     settings.currentAcademicYear || '2025/2026'
@@ -38,6 +41,15 @@ export const AdminReportsView: React.FC<{ onOpenReportCard: (id: string, term?: 
   const [statusFilter, setStatusFilter] = useState<'all' | 'completed' | 'pending' | 'awaiting'>('all');
   const [bulkNotice, setBulkNotice] = useState<string | null>(null);
 
+  useEffect(() => {
+    return dataService.subscribe(() => {
+      setRefreshCount((c) => c + 1);
+      if (!hasManualTermRef.current) {
+        setSelectedTerm(dataService.getMostRecentTerm());
+      }
+    });
+  }, []);
+
   // Real dashboard statistics
   const dashboardStats = useMemo(() => {
     return dataService.getReportsDashboardStats({
@@ -45,7 +57,7 @@ export const AdminReportsView: React.FC<{ onOpenReportCard: (id: string, term?: 
       term: selectedTerm,
       academicYear: selectedAcademicYear,
     });
-  }, [selectedClassId, selectedTerm, selectedAcademicYear]);
+  }, [selectedClassId, selectedTerm, selectedAcademicYear, refreshCount]);
 
   // Candidates with academic reports
   const candidatesData = useMemo(() => {
@@ -86,7 +98,7 @@ export const AdminReportsView: React.FC<{ onOpenReportCard: (id: string, term?: 
         isComplete,
       };
     });
-  }, [selectedClassId, selectedTerm, selectedAcademicYear]);
+  }, [selectedClassId, selectedTerm, selectedAcademicYear, refreshCount]);
 
   const filteredCandidates = useMemo(() => {
     return candidatesData.filter((item) => {
@@ -104,11 +116,15 @@ export const AdminReportsView: React.FC<{ onOpenReportCard: (id: string, term?: 
 
   // Subject Stats
   const subjectStats = useMemo(() => {
-    const marks = dataService.getMarks({
+    const yearMarks = dataService.getMarks({
       classId: selectedClassId,
       term: selectedTerm,
       academicYear: selectedAcademicYear,
     });
+    const marks =
+      yearMarks.length > 0
+        ? yearMarks
+        : dataService.getMarks({ classId: selectedClassId, term: selectedTerm });
     return availableSubjects.map((sub) => {
       const subMarks = marks.filter((m) => m.subjectId === sub.id);
       const count = subMarks.length;
@@ -123,12 +139,13 @@ export const AdminReportsView: React.FC<{ onOpenReportCard: (id: string, term?: 
         passRate,
       };
     });
-  }, [availableSubjects, selectedClassId, selectedTerm, selectedAcademicYear]);
+  }, [availableSubjects, selectedClassId, selectedTerm, selectedAcademicYear, refreshCount]);
 
   // Class Stats
   const classStats = useMemo(() => {
     const students = dataService.getStudents();
-    const marks = dataService.getMarks({ term: selectedTerm, academicYear: selectedAcademicYear });
+    const yearMarks = dataService.getMarks({ term: selectedTerm, academicYear: selectedAcademicYear });
+    const marks = yearMarks.length > 0 ? yearMarks : dataService.getMarks({ term: selectedTerm });
     return classes.map((cls) => {
       const clsStudents = students.filter((s) => s.classId === cls.id && s.status === 'Active');
       const clsMarks = marks.filter((m) => m.classId === cls.id);
@@ -147,7 +164,7 @@ export const AdminReportsView: React.FC<{ onOpenReportCard: (id: string, term?: 
         marksEntered: clsMarks.length,
       };
     });
-  }, [classes, selectedTerm, selectedAcademicYear]);
+  }, [classes, selectedTerm, selectedAcademicYear, refreshCount]);
 
   const exportCSV = () => {
     let csvContent = 'data:text/csv;charset=utf-8,';
@@ -327,7 +344,10 @@ export const AdminReportsView: React.FC<{ onOpenReportCard: (id: string, term?: 
             </label>
             <select
               value={selectedTerm}
-              onChange={(e) => setSelectedTerm(e.target.value as any)}
+              onChange={(e) => {
+                hasManualTermRef.current = true;
+                setSelectedTerm(e.target.value as any);
+              }}
               className="w-full px-3 py-2 text-xs sm:text-sm font-semibold rounded-xl border border-slate-200 bg-white text-slate-900 focus:ring-2 focus:ring-[#1557B0] focus:outline-hidden"
             >
               <option value="Term 1">Term 1</option>

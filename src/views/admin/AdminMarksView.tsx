@@ -30,7 +30,7 @@ export const AdminMarksView: React.FC = () => {
     }
   }, [selectedClass, availableSubjects, selectedSubject]);
 
-  const [selectedTerm, setSelectedTerm] = useState('Term 1');
+  const [selectedTerm, setSelectedTerm] = useState('all');
   const [selectedStatus, setSelectedStatus] = useState('all');
   const [searchTerm, setSearchTerm] = useState('');
 
@@ -299,6 +299,7 @@ export const AdminMarksView: React.FC = () => {
             onChange={(e) => setSelectedTerm(e.target.value)}
             className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white focus:ring-2 focus:ring-[#1557B0] focus:outline-hidden"
           >
+            <option value="all">All Terms</option>
             <option value="Term 1">Term 1</option>
             <option value="Term 2">Term 2</option>
             <option value="Term 3">Term 3</option>
@@ -313,7 +314,7 @@ export const AdminMarksView: React.FC = () => {
             className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white focus:ring-2 focus:ring-[#1557B0] focus:outline-hidden"
           >
             <option value="all">All Statuses</option>
-            <option value="Draft">Draft</option>
+            <option value="Saved">Saved</option>
             <option value="Submitted">Submitted</option>
             <option value="Approved">Approved</option>
           </select>
@@ -344,6 +345,7 @@ export const AdminMarksView: React.FC = () => {
                 <th className="py-3 px-4">Candidate</th>
                 <th className="py-3 px-4">Candidate ID</th>
                 <th className="py-3 px-4">Curriculum Subject</th>
+                <th className="py-3 px-4 text-center">Term</th>
                 <th className="py-3 px-4 text-center">Score (%)</th>
                 <th className="py-3 px-4 text-center">Grade</th>
                 <th className="py-3 px-4">Instructor</th>
@@ -361,6 +363,9 @@ export const AdminMarksView: React.FC = () => {
                     </td>
                     <td className="py-2.5 px-4 font-mono font-bold text-[#082B63]">{m.studentId}</td>
                     <td className="py-2.5 px-4 font-sans text-slate-700">{m.subjectName}</td>
+                    <td className="py-2.5 px-4 text-center font-sans text-xs font-semibold text-slate-600">
+                      {m.term}
+                    </td>
                     <td className="py-2.5 px-4 text-center font-bold text-slate-900 tabular-nums">
                       {editingMark?.id === m.id ? (
                         <input
@@ -451,7 +456,7 @@ export const AdminMarksView: React.FC = () => {
                 ))
               ) : (
                 <tr>
-                  <td colSpan={9} className="py-10 text-center text-slate-400 italic">
+                  <td colSpan={10} className="py-10 text-center text-slate-400 italic">
                     No marks records found for this filter criteria.
                   </td>
                 </tr>

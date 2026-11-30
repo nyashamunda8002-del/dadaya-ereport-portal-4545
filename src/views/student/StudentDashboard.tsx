@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import dataService from '../../services/dataService';
 import {
@@ -22,17 +22,20 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ onOpenReport
   const mostRecentTerm = dataService.getMostRecentTerm(student?.id || studentId);
   const [selectedTerm, setSelectedTerm] = useState<'Term 1' | 'Term 2' | 'Term 3'>(mostRecentTerm);
   const [, setRefreshCount] = useState(0);
+  const hasManualTermRef = useRef(false);
 
   useEffect(() => {
     return dataService.subscribe(() => {
       setRefreshCount((c) => c + 1);
-      // If marks were just entered or updated, sync to that recent term
-      const updatedLatest = dataService.getMostRecentTerm(student?.id || studentId);
-      setSelectedTerm(updatedLatest);
+      if (!hasManualTermRef.current) {
+        const updatedLatest = dataService.getMostRecentTerm(student?.id || studentId);
+        setSelectedTerm(updatedLatest);
+      }
     });
   }, [student?.id, studentId]);
 
   useEffect(() => {
+    hasManualTermRef.current = false;
     const latest = dataService.getMostRecentTerm(student?.id || studentId);
     setSelectedTerm(latest);
   }, [student?.id, studentId]);
@@ -59,6 +62,10 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ onOpenReport
 
   const marks = summary.marks;
   const average = summary.average;
+  const allStudentMarks = dataService.getMarks({ studentId: student.id });
+  const termsWithMarks = (['Term 1', 'Term 2', 'Term 3'] as const).filter((t) =>
+    allStudentMarks.some((m) => m.term === t)
+  );
 
   const radius = 64;
   const circumference = 2 * Math.PI * radius;
@@ -81,7 +88,10 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ onOpenReport
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
           <select
             value={selectedTerm}
-            onChange={(e) => setSelectedTerm(e.target.value as any)}
+            onChange={(e) => {
+              hasManualTermRef.current = true;
+              setSelectedTerm(e.target.value as any);
+            }}
             className="px-3 py-2.5 text-xs font-semibold rounded-xl border border-slate-200 bg-white text-slate-900 focus:ring-2 focus:ring-[#1557B0] focus:outline-hidden cursor-pointer"
           >
             <option value="Term 1">{mostRecentTerm === 'Term 1' ? 'Term 1 (Recent Marks)' : 'Term 1'}</option>
@@ -229,8 +239,26 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ onOpenReport
                 </div>
               ))
             ) : (
-              <div className="py-10 text-center text-slate-400 italic text-xs">
-                No marks recorded for {selectedTerm} yet.
+              <div className="py-10 text-center text-slate-400 italic text-xs space-y-2.5">
+                <p>No marks recorded for {selectedTerm} yet.</p>
+                {termsWithMarks.length > 0 && (
+                  <div className="flex flex-wrap items-center justify-center gap-2 not-italic">
+                    <span className="text-slate-500">Marks entered in:</span>
+                    {termsWithMarks.map((t) => (
+                      <button
+                        key={t}
+                        type="button"
+                        onClick={() => {
+                          hasManualTermRef.current = true;
+                          setSelectedTerm(t);
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-[#1557B0] font-bold text-xs border border-blue-200 cursor-pointer"
+                      >
+                        View {t}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -264,7 +292,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({ onOpenReport
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {marks.slice(0, 6).map((m) => {
+              {marks.map((m) => {
                 const gradeInfo = dataService.calculateGrade(m.percentage);
                 return (
                   <tr key={m.id} className="hover:bg-blue-50/40 transition-colors">

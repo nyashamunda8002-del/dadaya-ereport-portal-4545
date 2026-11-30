@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import dataService from '../../services/dataService';
 import {
@@ -44,11 +44,14 @@ export const TeacherReportCardsView: React.FC<TeacherReportCardsViewProps> = ({
     ? classes
     : classes.filter((c) => assignedClassIds.includes(c.id));
 
+  const [refreshCount, setRefreshCount] = useState(0);
+  const hasManualTermRef = useRef(false);
+
   const [selectedClassId, setSelectedClassId] = useState<string>(
     availableClasses[0]?.id || classes[0]?.id || 'form-1-red'
   );
-  const [selectedTerm, setSelectedTerm] = useState<'Term 1' | 'Term 2' | 'Term 3'>(
-    (settings.currentTerm as 'Term 1' | 'Term 2' | 'Term 3') || 'Term 1'
+  const [selectedTerm, setSelectedTerm] = useState<'Term 1' | 'Term 2' | 'Term 3'>(() =>
+    dataService.getMostRecentTerm()
   );
   const [selectedAcademicYear, setSelectedAcademicYear] = useState<string>(
     settings.currentAcademicYear || '2025/2026'
@@ -59,6 +62,15 @@ export const TeacherReportCardsView: React.FC<TeacherReportCardsViewProps> = ({
   const [isBulkGenerating, setIsBulkGenerating] = useState(false);
   const [bulkSuccessMsg, setBulkSuccessMsg] = useState<string | null>(null);
 
+  useEffect(() => {
+    return dataService.subscribe(() => {
+      setRefreshCount((c) => c + 1);
+      if (!hasManualTermRef.current) {
+        setSelectedTerm(dataService.getMostRecentTerm());
+      }
+    });
+  }, []);
+
   const selectedClass = classes.find((c) => c.id === selectedClassId) || availableClasses[0];
 
   // Candidates in class
@@ -67,7 +79,7 @@ export const TeacherReportCardsView: React.FC<TeacherReportCardsViewProps> = ({
       classId: selectedClassId,
       status: 'Active',
     });
-  }, [selectedClassId]);
+  }, [selectedClassId, refreshCount]);
 
   // Real database statistics for the selected class and term
   const dashboardStats = useMemo(() => {
@@ -76,7 +88,7 @@ export const TeacherReportCardsView: React.FC<TeacherReportCardsViewProps> = ({
       term: selectedTerm,
       academicYear: selectedAcademicYear,
     });
-  }, [selectedClassId, selectedTerm, selectedAcademicYear]);
+  }, [selectedClassId, selectedTerm, selectedAcademicYear, refreshCount]);
 
   // Candidates with their performance records
   const candidatesData = useMemo(() => {
@@ -113,7 +125,7 @@ export const TeacherReportCardsView: React.FC<TeacherReportCardsViewProps> = ({
         status,
       };
     });
-  }, [allClassStudents, selectedTerm, selectedAcademicYear]);
+  }, [allClassStudents, selectedTerm, selectedAcademicYear, refreshCount]);
 
   // Filtered by search and status
   const filteredCandidates = useMemo(() => {
@@ -131,11 +143,15 @@ export const TeacherReportCardsView: React.FC<TeacherReportCardsViewProps> = ({
 
   // Analytics: Subject performance breakdown in selected class
   const subjectAnalytics = useMemo(() => {
-    const classMarks = dataService.getMarks({
+    const yearClassMarks = dataService.getMarks({
       classId: selectedClassId,
       term: selectedTerm,
       academicYear: selectedAcademicYear,
     });
+    const classMarks =
+      yearClassMarks.length > 0
+        ? yearClassMarks
+        : dataService.getMarks({ classId: selectedClassId, term: selectedTerm });
     const subjects = dataService.getSubjectsForClass(selectedClassId);
 
     const stats = subjects
@@ -169,7 +185,7 @@ export const TeacherReportCardsView: React.FC<TeacherReportCardsViewProps> = ({
 
     stats.sort((a, b) => b.average - a.average);
     return stats;
-  }, [selectedClassId, selectedTerm, selectedAcademicYear]);
+  }, [selectedClassId, selectedTerm, selectedAcademicYear, refreshCount]);
 
   // Class overall average
   const classOverallAverage = useMemo(() => {
@@ -339,7 +355,10 @@ export const TeacherReportCardsView: React.FC<TeacherReportCardsViewProps> = ({
             </label>
             <select
               value={selectedTerm}
-              onChange={(e) => setSelectedTerm(e.target.value as any)}
+              onChange={(e) => {
+                hasManualTermRef.current = true;
+                setSelectedTerm(e.target.value as any);
+              }}
               className="w-full px-3 py-2 text-xs sm:text-sm font-semibold rounded-xl border border-slate-200 bg-white text-slate-900 focus:ring-2 focus:ring-[#1557B0] focus:outline-hidden"
             >
               <option value="Term 1">Term 1</option>
