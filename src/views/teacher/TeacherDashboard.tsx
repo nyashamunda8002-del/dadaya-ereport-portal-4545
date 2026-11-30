@@ -19,10 +19,11 @@ import {
   UserCheck,
   ChevronDown,
   Award,
+  UserPlus,
 } from 'lucide-react';
 
 interface TeacherDashboardProps {
-  onNavigate: (tab: string, context?: { classId?: string }) => void;
+  onNavigate: (tab: string, context?: { classId?: string; openAddStudent?: boolean }) => void;
   onOpenReportCard: (studentId: string) => void;
 }
 
@@ -115,19 +116,40 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
           }}
         />
 
-        <div className="relative z-10 flex items-start gap-4 max-w-2xl">
-          {/* Vertical white accent bar */}
-          <div className="w-1.5 h-14 bg-white rounded-full shrink-0 mt-1 shadow-xs" />
-          <div>
-            <span className="text-xs sm:text-sm font-semibold tracking-wide text-blue-100 uppercase">
-              Welcome Back,
-            </span>
-            <h1 className="text-2xl sm:text-4xl font-extrabold text-white tracking-tight mt-0.5">
-              {teacherName}!
-            </h1>
-            <p className="text-xs sm:text-sm text-blue-100/90 mt-1.5 font-normal leading-relaxed">
-              Manage your classes, enter marks and view reports with ease.
-            </p>
+        <div className="relative z-10 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+          <div className="flex items-start gap-4 max-w-2xl">
+            {/* Vertical white accent bar */}
+            <div className="w-1.5 h-14 bg-white rounded-full shrink-0 mt-1 shadow-xs" />
+            <div>
+              <span className="text-xs sm:text-sm font-semibold tracking-wide text-blue-100 uppercase">
+                Welcome Back,
+              </span>
+              <h1 className="text-2xl sm:text-4xl font-extrabold text-white tracking-tight mt-0.5">
+                {teacherName}!
+              </h1>
+              <p className="text-xs sm:text-sm text-blue-100/90 mt-1.5 font-normal leading-relaxed">
+                Manage your classes, enter marks and view reports with ease.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => onNavigate('classes', { openAddStudent: true })}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 bg-white text-[#082B63] hover:bg-blue-50 rounded-xl text-xs font-bold shadow-sm transition-all cursor-pointer active:scale-[0.98]"
+            >
+              <UserPlus className="w-4 h-4 text-[#1557B0]" />
+              <span>Add Student</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('feed-marks')}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 bg-white/15 hover:bg-white/25 text-white border border-white/25 rounded-xl text-xs font-bold transition-all cursor-pointer active:scale-[0.98]"
+            >
+              <Edit3 className="w-4 h-4" />
+              <span>Feed Marks</span>
+            </button>
           </div>
         </div>
       </div>

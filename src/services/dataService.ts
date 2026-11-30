@@ -106,10 +106,23 @@ class DataService {
             parsed.teachers.unshift(gundaTeacher);
           }
 
-          // Ensure all initial subjects exist
+          // Ensure all initial subjects exist and migrate legacy codes to ZIMSEC syllabus codes
+          const legacySubjectCodes = new Set([
+            'MTH101', 'ENG101', 'PMTH601', 'PHY601', 'CSC601', 'BIO601',
+            'CHM601', 'GEO601', 'STA601', 'LIT601', 'FRS601', 'HIS601',
+            'SHN601', 'BUS601', 'ACC601',
+          ]);
+          const initSubById = new Map(initialSubjects.map((s) => [s.id, s]));
           if (!parsed.subjects || parsed.subjects.length === 0) {
             parsed.subjects = initialSubjects;
           } else {
+            parsed.subjects = (parsed.subjects as Subject[]).map((sub) => {
+              const official = initSubById.get(sub.id);
+              if (official && legacySubjectCodes.has(sub.code)) {
+                return { ...sub, code: official.code };
+              }
+              return sub;
+            });
             const existingSubjectIds = new Set((parsed.subjects as Subject[]).map((s) => s.id));
             for (const initSub of initialSubjects) {
               if (!existingSubjectIds.has(initSub.id)) {
@@ -138,14 +151,38 @@ class DataService {
               ).length,
             }));
           } else {
-            const nokutenda = initialStudents.find((s) => s.id === 'DHS218');
-            if (
-              nokutenda &&
-              !(parsed.students as Student[]).some(
-                (s) => s.id.toUpperCase() === 'DHS218'
-              )
-            ) {
-              parsed.students.push(nokutenda);
+            let addedOrUpdatedAny = false;
+            for (const reqId of ['DHS117', 'DHS205', 'DHS218', 'DHS219']) {
+              const target = initialStudents.find((s) => s.id === reqId);
+              if (
+                target &&
+                !(parsed.students as Student[]).some(
+                  (s) => s.id.toUpperCase() === reqId
+                )
+              ) {
+                parsed.students.push(target);
+                addedOrUpdatedAny = true;
+              }
+            }
+            // Fix spelling for DHS117 (Liberty Chibaya) if cached locally with typo
+            parsed.students = (parsed.students as Student[]).map((s) => {
+              if (
+                s.id.toUpperCase() === 'DHS117' &&
+                (s.name === 'Libert' ||
+                  s.password === 'libert@117' ||
+                  s.email === 'libert.chibaya@student.dadaya.ac.zw')
+              ) {
+                addedOrUpdatedAny = true;
+                return {
+                  ...s,
+                  name: 'Liberty',
+                  password: s.password === 'libert@117' || !s.password ? 'liberty@117' : s.password,
+                  email: 'liberty.chibaya@student.dadaya.ac.zw',
+                };
+              }
+              return s;
+            });
+            if (addedOrUpdatedAny) {
               parsed.classes = (parsed.classes as SchoolClass[]).map((c) => ({
                 ...c,
                 studentCount: (parsed.students as Student[]).filter(
@@ -319,7 +356,20 @@ class DataService {
             const pdfById = new Map(initialStudents.map((s) => [s.id.toUpperCase(), s]));
             const remoteStudents: Student[] = [];
             snapshot.forEach((docSnap) => {
-              const raw = docSnap.data() as Student;
+              let raw = docSnap.data() as Student;
+              if (
+                raw?.id?.toUpperCase() === 'DHS117' &&
+                (raw.name === 'Libert' ||
+                  raw.password === 'libert@117' ||
+                  raw.email === 'libert.chibaya@student.dadaya.ac.zw')
+              ) {
+                raw = {
+                  ...raw,
+                  name: 'Liberty',
+                  password: raw.password === 'libert@117' || !raw.password ? 'liberty@117' : raw.password,
+                  email: 'liberty.chibaya@student.dadaya.ac.zw',
+                };
+              }
               const pdfMatch = raw?.id ? pdfById.get(raw.id.toUpperCase()) : undefined;
               if (pdfMatch && !raw.password) {
                 remoteStudents.push({ ...raw, password: pdfMatch.password });
@@ -558,17 +608,82 @@ class DataService {
     return localMatch;
   }
 
+  public getNextStudentIdForClass(classId: string): string {
+    const usedIds = new Set(this.state.students.map((s) => s.id.trim().toUpperCase()));
+
+    const classNumbers = this.state.students
+      .filter((s) => s.classId === classId)
+      .map((s) => {
+        const match = /^DHS(\d+)$/i.exec(s.id.trim());
+        return match ? parseInt(match[1], 10) : NaN;
+      })
+      .filter((n) => Number.isFinite(n));
+
+    let nextNum: number;
+    if (classNumbers.length > 0) {
+      nextNum = Math.max(...classNumbers) + 1;
+    } else if (classId.includes('six-arts')) {
+      nextNum = 101;
+    } else if (classId.includes('six-commercials')) {
+      nextNum = 201;
+    } else if (classId.includes('six-sciences')) {
+      nextNum = 301;
+    } else {
+      const allNumbers = this.state.students
+        .map((s) => {
+          const match = /^DHS(\d+)$/i.exec(s.id.trim());
+          return match ? parseInt(match[1], 10) : NaN;
+        })
+        .filter((n) => Number.isFinite(n));
+      nextNum = allNumbers.length > 0 ? Math.max(401, Math.max(...allNumbers) + 1) : 401;
+    }
+
+    while (usedIds.has(`DHS${nextNum}`)) {
+      nextNum++;
+    }
+    return `DHS${nextNum}`;
+  }
+
+  public generateStudentPassword(firstName: string, studentId: string): string {
+    const cleanFirst = firstName
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, '');
+    const numMatch = /(\d+)$/.exec(studentId.trim());
+    const suffix = numMatch ? numMatch[1] : studentId.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (!cleanFirst && !suffix) return '';
+    return `${cleanFirst || 'student'}@${suffix || '100'}`;
+  }
+
   public addStudent(
     studentData: Omit<Student, 'id' | 'className'> & { id?: string; className?: string },
-    authorName = 'Administrator'
+    authorName = 'Administrator',
+    authorRole: 'admin' | 'teacher' = 'admin'
   ): Student {
+    const requestedId = studentData.id?.trim().toUpperCase();
     const newId =
-      studentData.id?.trim() || `DHS${String(Math.floor(Math.random() * 900) + 100)}`;
+      requestedId && !this.state.students.some((s) => s.id.toUpperCase() === requestedId)
+        ? requestedId
+        : this.getNextStudentIdForClass(studentData.classId);
 
     const targetClass = this.state.classes.find((c) => c.id === studentData.classId);
+    const cleanFirst = studentData.name.trim();
+    const cleanSurname = studentData.surname.trim();
+    const autoEmail =
+      studentData.email?.trim() ||
+      `${cleanFirst.toLowerCase().replace(/[^a-z0-9]/g, '')}.${cleanSurname
+        .toLowerCase()
+        .replace(/[^a-z0-9]/g, '')}@student.dadaya.ac.zw`;
+    const autoPassword =
+      studentData.password?.trim() || this.generateStudentPassword(cleanFirst, newId);
+
     const newStudent: Student = {
       ...studentData,
       id: newId,
+      name: cleanFirst,
+      surname: cleanSurname,
+      email: autoEmail,
+      password: autoPassword,
       className: targetClass ? targetClass.name : studentData.className || 'Lower Six Sciences',
       status: studentData.status || 'Active',
     };
@@ -581,7 +696,7 @@ class DataService {
 
     this.logActivity({
       user: authorName,
-      role: 'admin',
+      role: authorRole,
       action: `Student enrolled - ${newStudent.name} ${newStudent.surname}`,
       details: `Enrolled into ${newStudent.className} with ID ${newStudent.id}${!currentlyOnline ? ' (Offline Mode - Queued for sync)' : ''}`,
     });
@@ -1148,8 +1263,13 @@ class DataService {
     const sanitizeIdPart = (val: string) => val.replace(/[^a-zA-Z0-9_-]/g, '');
 
     for (const item of items) {
-      if (typeof item.mark !== 'number' || isNaN(item.mark) || item.mark < 0 || item.mark > 100) {
-        errors.push(`Invalid mark ${item.mark} for student ${item.studentId}. Must be 0-100.`);
+      if (
+        typeof item.mark !== 'number' ||
+        !Number.isFinite(item.mark) ||
+        item.mark < 0 ||
+        item.mark > 100
+      ) {
+        errors.push(`Invalid mark ${item.mark} for student ${item.studentId}. Marks must be entered from 0 to 100 only.`);
         continue;
       }
 

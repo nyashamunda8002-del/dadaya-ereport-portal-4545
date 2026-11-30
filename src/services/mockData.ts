@@ -62,7 +62,7 @@ export const initialClasses: SchoolClass[] = [
     formLevel: 'Lower 6',
     stream: 'Commercials',
     academicYear: '2025/2026',
-    studentCount: 18,
+    studentCount: 19,
     status: 'Active',
   },
   {
@@ -71,7 +71,7 @@ export const initialClasses: SchoolClass[] = [
     formLevel: 'Lower 6',
     stream: 'Arts',
     academicYear: '2025/2026',
-    studentCount: 16,
+    studentCount: 17,
     status: 'Active',
   },
   {
@@ -104,28 +104,28 @@ export const initialClasses: SchoolClass[] = [
 ];
 
 export const initialSubjects: Subject[] = [
-  // General & O-Level / Core
-  { id: 'maths', code: 'MTH101', name: 'Mathematics', department: 'Mathematics & Computing', passMark: 50, status: 'Active' },
-  { id: 'english', code: 'ENG101', name: 'English Language', department: 'Languages & Humanities', passMark: 50, status: 'Active' },
+  // General & O-Level / Core (Official ZIMSEC Syllabus Codes)
+  { id: 'maths', code: '4004', name: 'Mathematics', department: 'Mathematics & Computing', passMark: 50, status: 'Active' },
+  { id: 'english', code: '4005', name: 'English Language', department: 'Languages & Humanities', passMark: 50, status: 'Active' },
 
   // A-Level Sciences: Pure Mathematics, Physics, Computer Science, Biology, Chemistry, Geography, Statistics
-  { id: 'pure-maths', code: 'PMTH601', name: 'Pure Mathematics', department: 'Mathematics & Computing', passMark: 50, status: 'Active' },
-  { id: 'physics', code: 'PHY601', name: 'Physics', department: 'Pure Sciences', passMark: 50, status: 'Active' },
-  { id: 'ict', code: 'CSC601', name: 'Computer Science', department: 'Mathematics & Computing', passMark: 50, status: 'Active' },
-  { id: 'biology', code: 'BIO601', name: 'Biology', department: 'Biological Sciences', passMark: 50, status: 'Active' },
-  { id: 'chemistry', code: 'CHM601', name: 'Chemistry', department: 'Pure Sciences', passMark: 50, status: 'Active' },
-  { id: 'geography', code: 'GEO601', name: 'Geography', department: 'Environmental Studies', passMark: 50, status: 'Active' },
-  { id: 'statistics', code: 'STA601', name: 'Statistics', department: 'Mathematics & Computing', passMark: 50, status: 'Active' },
+  { id: 'pure-maths', code: '6042', name: 'Pure Mathematics', department: 'Mathematics & Computing', passMark: 50, status: 'Active' },
+  { id: 'physics', code: '6032', name: 'Physics', department: 'Pure Sciences', passMark: 50, status: 'Active' },
+  { id: 'ict', code: '6023', name: 'Computer Science', department: 'Mathematics & Computing', passMark: 50, status: 'Active' },
+  { id: 'biology', code: '6030', name: 'Biology', department: 'Biological Sciences', passMark: 50, status: 'Active' },
+  { id: 'chemistry', code: '6031', name: 'Chemistry', department: 'Pure Sciences', passMark: 50, status: 'Active' },
+  { id: 'geography', code: '6037', name: 'Geography', department: 'Environmental Studies', passMark: 50, status: 'Active' },
+  { id: 'statistics', code: '6046', name: 'Statistics', department: 'Mathematics & Computing', passMark: 50, status: 'Active' },
 
   // A-Level Arts: Literature in English, FRS (Family and Religious Studies), History, Shona
-  { id: 'literature', code: 'LIT601', name: 'Literature in English', department: 'Languages & Humanities', passMark: 50, status: 'Active' },
-  { id: 'frs', code: 'FRS601', name: 'Family and Religious Studies (FRS)', department: 'Languages & Humanities', passMark: 50, status: 'Active' },
-  { id: 'history', code: 'HIS601', name: 'History', department: 'Languages & Humanities', passMark: 50, status: 'Active' },
-  { id: 'shona', code: 'SHN601', name: 'Shona', department: 'Languages & Humanities', passMark: 50, status: 'Active' },
+  { id: 'literature', code: '6039', name: 'Literature in English', department: 'Languages & Humanities', passMark: 50, status: 'Active' },
+  { id: 'frs', code: '6074', name: 'Family and Religious Studies (FRS)', department: 'Languages & Humanities', passMark: 50, status: 'Active' },
+  { id: 'history', code: '6006', name: 'History', department: 'Languages & Humanities', passMark: 50, status: 'Active' },
+  { id: 'shona', code: '6054', name: 'Shona', department: 'Languages & Humanities', passMark: 50, status: 'Active' },
 
   // A-Level Commercials: Pure Mathematics, Business Studies, Computer Science, Principles of Accounting, Statistics, Geography
-  { id: 'business', code: 'BUS601', name: 'Business Studies', department: 'Commercials', passMark: 50, status: 'Active' },
-  { id: 'accounts', code: 'ACC601', name: 'Principles of Accounting', department: 'Commercials', passMark: 50, status: 'Active' },
+  { id: 'business', code: '6025', name: 'Business Studies', department: 'Commercials', passMark: 50, status: 'Active' },
+  { id: 'accounts', code: '6001', name: 'Principles of Accounting', department: 'Commercials', passMark: 50, status: 'Active' },
 ];
 
 export const initialTeachers: Teacher[] = [
@@ -220,6 +220,7 @@ const lowerSixArtsRows: RegisterRow[] = [
   ['114', 'Immaculate', 'Dhliwayo', 'immaculate@114'],
   ['115', 'Petunia', 'Nhike', 'petunia@115'],
   ['116', 'Descartes', 'Mutamba', 'descartes@116'],
+  ['117', 'Liberty', 'Chibaya', 'liberty@117'],
 ];
 
 const lowerSixCommercialsRows: RegisterRow[] = [
@@ -241,6 +242,7 @@ const lowerSixCommercialsRows: RegisterRow[] = [
   ['216', 'Angel', 'Dube', 'angel@216'],
   ['217', 'Loraine', 'Gwenhamo', 'loraine@217'],
   ['218', 'Nokutenda', 'Murwira', 'nokutenda@218'],
+  ['219', 'Ashley', 'Chikove', 'ashley@219'],
 ];
 
 const lowerSixSciencesRows: RegisterRow[] = [

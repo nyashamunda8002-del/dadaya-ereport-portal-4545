@@ -27,7 +27,7 @@ export const AdminSubjectsView: React.FC = () => {
 
   const handleOpenAdd = () => {
     setFormData({
-      code: 'SUB101',
+      code: '',
       name: '',
       department: 'Languages & Humanities',
       passMark: 50,
@@ -159,11 +159,11 @@ export const AdminSubjectsView: React.FC = () => {
 
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Course Code</label>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">ZIMSEC Code</label>
                   <input
                     type="text"
                     required
-                    placeholder="CSC101"
+                    placeholder="e.g. 6023"
                     value={formData.code}
                     onChange={(e) => setFormData({ ...formData, code: e.target.value })}
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 uppercase font-mono focus:ring-2 focus:ring-[#1557B0] focus:outline-hidden"

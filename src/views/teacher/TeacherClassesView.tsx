@@ -18,15 +18,22 @@ import {
   LayoutGrid,
   ListFilter,
   GraduationCap,
+  UserPlus,
+  Eye,
+  EyeOff,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 
 interface TeacherClassesViewProps {
   initialClassId?: string;
+  initialOpenAddStudent?: boolean;
   onOpenReportCard: (studentId: string) => void;
 }
 
 export const TeacherClassesView: React.FC<TeacherClassesViewProps> = ({
   initialClassId = 'lower-six-sciences',
+  initialOpenAddStudent = false,
   onOpenReportCard,
 }) => {
   const { currentTeacher, currentUser } = useAuth();
@@ -44,9 +51,9 @@ export const TeacherClassesView: React.FC<TeacherClassesViewProps> = ({
   const teacherId = currentTeacher?.id || 'tch-gunda';
 
   // State
-  const [selectedClassId, setSelectedClassId] = useState<string>(
-    allClasses.find((c) => c.id === initialClassId)?.id || allClasses[0]?.id || 'lower-six-sciences'
-  );
+  const initialResolvedClassId =
+    allClasses.find((c) => c.id === initialClassId)?.id || allClasses[0]?.id || 'lower-six-sciences';
+  const [selectedClassId, setSelectedClassId] = useState<string>(initialResolvedClassId);
 
   useEffect(() => {
     if (allClasses.length > 0 && !allClasses.some((c) => c.id === selectedClassId)) {
@@ -57,6 +64,42 @@ export const TeacherClassesView: React.FC<TeacherClassesViewProps> = ({
   const [searchTerm, setSearchTerm] = useState<string>('');
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [viewMode, setViewMode] = useState<'roster' | 'all-classes'>('roster');
+
+  // Add Student Section State
+  const [isAddStudentOpen, setIsAddStudentOpen] = useState<boolean>(true);
+  const [studentAddError, setStudentAddError] = useState<string | null>(null);
+  const [studentIdTouched, setStudentIdTouched] = useState(false);
+  const [studentPasswordTouched, setStudentPasswordTouched] = useState(false);
+  const [showStudentPassword, setShowStudentPassword] = useState(false);
+  const [studentForm, setStudentForm] = useState(() => ({
+    name: '',
+    surname: '',
+    classId: initialResolvedClassId,
+    id: dataService.getNextStudentIdForClass(initialResolvedClassId),
+    password: '',
+    gender: 'Male' as 'Male' | 'Female',
+  }));
+
+  useEffect(() => {
+    if (initialOpenAddStudent) {
+      setViewMode('roster');
+      setIsAddStudentOpen(true);
+    }
+  }, [initialOpenAddStudent]);
+
+  useEffect(() => {
+    if (!studentIdTouched && selectedClassId) {
+      const nextId = dataService.getNextStudentIdForClass(selectedClassId);
+      setStudentForm((prev) => ({
+        ...prev,
+        classId: selectedClassId,
+        id: nextId,
+        password: !studentPasswordTouched && prev.name
+          ? dataService.generateStudentPassword(prev.name, nextId)
+          : prev.password,
+      }));
+    }
+  }, [selectedClassId]);
 
   // Modal States
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -198,6 +241,110 @@ export const TeacherClassesView: React.FC<TeacherClassesViewProps> = ({
     setTimeout(() => setNotification(null), 4000);
   };
 
+  const handleStudentFieldChange = (
+    field: 'name' | 'surname' | 'classId' | 'id' | 'password' | 'gender',
+    value: string
+  ) => {
+    setStudentAddError(null);
+    setStudentForm((prev) => {
+      const next = { ...prev, [field]: value };
+
+      if (field === 'classId' && !studentIdTouched) {
+        next.id = dataService.getNextStudentIdForClass(value);
+      }
+
+      if (field === 'id') {
+        setStudentIdTouched(value.trim() !== '');
+      }
+
+      if (field === 'password') {
+        setStudentPasswordTouched(value.trim() !== '');
+      } else if ((field === 'name' || field === 'classId' || field === 'id') && !studentPasswordTouched) {
+        next.password = dataService.generateStudentPassword(next.name, next.id);
+      }
+
+      return next;
+    });
+  };
+
+  const handleAddStudentSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setStudentAddError(null);
+
+    const cleanName = studentForm.name.trim();
+    const cleanSurname = studentForm.surname.trim();
+    const cleanId = studentForm.id.trim().toUpperCase();
+
+    if (!cleanName || !cleanSurname) {
+      setStudentAddError('Please enter both the student first name and surname.');
+      return;
+    }
+
+    if (!cleanId) {
+      setStudentAddError('Please enter a valid School ID (e.g. DHS118).');
+      return;
+    }
+
+    if (dataService.getStudentById(cleanId)) {
+      setStudentAddError(`Student ID "${cleanId}" already exists. Please use a different ID.`);
+      return;
+    }
+
+    const targetCls = allClasses.find((c) => c.id === studentForm.classId);
+    const cleanPassword =
+      studentForm.password.trim() || dataService.generateStudentPassword(cleanName, cleanId);
+
+    const added = dataService.addStudent(
+      {
+        id: cleanId,
+        name: cleanName,
+        surname: cleanSurname,
+        classId: studentForm.classId,
+        className: targetCls ? targetCls.name : 'Lower Six Sciences',
+        password: cleanPassword,
+        gender: studentForm.gender,
+        status: 'Active',
+      },
+      teacherName,
+      'teacher'
+    );
+
+    setSelectedClassId(added.classId);
+    setCurrentPage(1);
+    const nextId = dataService.getNextStudentIdForClass(added.classId);
+    setStudentForm({
+      name: '',
+      surname: '',
+      classId: added.classId,
+      id: nextId,
+      password: '',
+      gender: 'Male',
+    });
+    setStudentIdTouched(false);
+    setStudentPasswordTouched(false);
+
+    setNotification({
+      type: 'success',
+      message: `Added ${added.name} ${added.surname} (${added.id}) to ${added.className}. Portal password: ${added.password}`,
+    });
+    setTimeout(() => setNotification(null), 5000);
+  };
+
+  const handleOpenAddStudentSection = () => {
+    setViewMode('roster');
+    setIsAddStudentOpen(true);
+    setStudentAddError(null);
+    const nextId = dataService.getNextStudentIdForClass(selectedClassId);
+    setStudentForm((prev) => ({
+      ...prev,
+      classId: selectedClassId,
+      id: nextId,
+      password: prev.name ? dataService.generateStudentPassword(prev.name, nextId) : '',
+    }));
+    setStudentIdTouched(false);
+    setStudentPasswordTouched(false);
+  };
+
   return (
     <div className="space-y-6">
       {/* Title & Top Action Bar */}
@@ -239,6 +386,16 @@ export const TeacherClassesView: React.FC<TeacherClassesViewProps> = ({
               <span>All Classes ({allClasses.length})</span>
             </button>
           </div>
+
+          {/* Add Student Button */}
+          <button
+            type="button"
+            onClick={handleOpenAddStudentSection}
+            className="flex items-center gap-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs sm:text-sm font-bold shadow-sm transition-all active:scale-[0.98] cursor-pointer"
+          >
+            <UserPlus className="w-4 h-4" />
+            <span>Add Student</span>
+          </button>
 
           {/* Add Class Button */}
           <button
@@ -468,6 +625,158 @@ export const TeacherClassesView: React.FC<TeacherClassesViewProps> = ({
                 <div className="text-xs text-slate-500 font-semibold">{settings.currentAcademicYear}</div>
               </div>
             </div>
+          </div>
+
+          {/* Dedicated Add Student Section for Teachers */}
+          <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+            <div className="p-4 sm:px-5 bg-gradient-to-r from-[#082B63] to-[#1557B0] text-white flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <UserPlus className="w-5 h-5 text-blue-200 shrink-0" />
+                <div>
+                  <h2 className="font-bold text-sm sm:text-base leading-tight">
+                    Add Student to Class
+                  </h2>
+                  <p className="text-[11px] text-blue-100">
+                    Enroll a student into any form stream with a School ID and portal password.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsAddStudentOpen((prev) => !prev)}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold transition-colors cursor-pointer shrink-0"
+              >
+                <span>{isAddStudentOpen ? 'Hide Form' : 'Open Form'}</span>
+                {isAddStudentOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+              </button>
+            </div>
+
+            {isAddStudentOpen && (
+              <form onSubmit={handleAddStudentSubmit} className="p-4 sm:p-5 space-y-4 text-xs sm:text-sm">
+                {studentAddError && (
+                  <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center gap-2">
+                    <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                    <span className="font-medium">{studentAddError}</span>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1">
+                      First Name *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="e.g. Liberty"
+                      value={studentForm.name}
+                      onChange={(e) => handleStudentFieldChange('name', e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:ring-2 focus:ring-[#1557B0] focus:outline-hidden"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1">
+                      Surname *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="e.g. Chibaya"
+                      value={studentForm.surname}
+                      onChange={(e) => handleStudentFieldChange('surname', e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:ring-2 focus:ring-[#1557B0] focus:outline-hidden"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1">
+                      Class Stream *
+                    </label>
+                    <select
+                      value={studentForm.classId}
+                      onChange={(e) => handleStudentFieldChange('classId', e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-medium focus:ring-2 focus:ring-[#1557B0] focus:outline-hidden"
+                    >
+                      {allClasses.map((cls) => (
+                        <option key={cls.id} value={cls.id}>
+                          {cls.name} ({cls.formLevel})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1">
+                      School ID *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={studentForm.id}
+                      onChange={(e) => handleStudentFieldChange('id', e.target.value.toUpperCase())}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono font-bold text-[#082B63] uppercase focus:ring-2 focus:ring-[#1557B0] focus:outline-hidden"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1">
+                      Portal Password
+                    </label>
+                    <div className="relative">
+                      <input
+                        type={showStudentPassword ? 'text' : 'password'}
+                        placeholder="Auto: firstname@id"
+                        value={studentForm.password}
+                        onChange={(e) => handleStudentFieldChange('password', e.target.value)}
+                        className="w-full pl-3 pr-9 py-2 rounded-xl border border-slate-200 font-mono text-xs focus:ring-2 focus:ring-[#1557B0] focus:outline-hidden"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowStudentPassword((v) => !v)}
+                        className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-700 cursor-pointer"
+                        aria-label="Toggle student password visibility"
+                      >
+                        {showStudentPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1">
+                      Gender
+                    </label>
+                    <select
+                      value={studentForm.gender}
+                      onChange={(e) => handleStudentFieldChange('gender', e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white focus:ring-2 focus:ring-[#1557B0] focus:outline-hidden"
+                    >
+                      <option value="Male">Male</option>
+                      <option value="Female">Female</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-slate-100">
+                  <p className="text-[11px] text-slate-500">
+                    Suggested password format:{' '}
+                    <span className="font-mono font-semibold text-slate-700">
+                      {studentForm.name
+                        ? dataService.generateStudentPassword(studentForm.name, studentForm.id)
+                        : 'firstname@118'}
+                    </span>
+                    . Works online &amp; offline.
+                  </p>
+                  <button
+                    type="submit"
+                    className="inline-flex items-center justify-center gap-1.5 px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-xs transition-all cursor-pointer active:scale-[0.98] shrink-0"
+                  >
+                    <UserPlus className="w-4 h-4" />
+                    <span>Add Student</span>
+                  </button>
+                </div>
+              </form>
+            )}
           </div>
 
           {/* Student Roster Table */}

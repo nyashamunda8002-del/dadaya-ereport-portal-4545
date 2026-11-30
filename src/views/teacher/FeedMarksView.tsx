@@ -132,8 +132,23 @@ export const FeedMarksView: React.FC<FeedMarksViewProps> = ({
 
   const performAutoSave = (studentId: string, markStr: string) => {
     if (markStr.trim() === '') return;
+    if (!/^\d+$/.test(markStr.trim())) {
+      setAutoSaveState('idle');
+      setFeedback({
+        type: 'error',
+        message: 'Marks must be entered from 0 to 100 only.',
+      });
+      return;
+    }
     const num = Number(markStr);
-    if (isNaN(num) || num < 0 || num > 100) return;
+    if (!Number.isFinite(num) || num < 0 || num > 100) {
+      setAutoSaveState('idle');
+      setFeedback({
+        type: 'error',
+        message: 'Marks must be entered from 0 to 100 only.',
+      });
+      return;
+    }
 
     setAutoSaveState('saving');
 
@@ -176,15 +191,50 @@ export const FeedMarksView: React.FC<FeedMarksViewProps> = ({
     }
   };
 
-  const handleMarkChange = (studentId: string, val: string) => {
-    if (val !== '' && !/^\d+$/.test(val)) return;
+  const handleMarkChange = (studentId: string, rawVal: string) => {
+    const val = rawVal.trim();
+    if (val === '') {
+      setFeedback((prev) => (prev.type === 'error' ? { type: null, message: '' } : prev));
+      setMarksDraft((prev) => ({
+        ...prev,
+        [studentId]: {
+          ...prev[studentId],
+          mark: '',
+          status: 'Pending',
+        },
+      }));
+      if (debounceTimerRef.current) {
+        clearTimeout(debounceTimerRef.current);
+      }
+      return;
+    }
+
+    if (!/^\d+$/.test(val)) {
+      setFeedback({
+        type: 'error',
+        message: 'Marks must be entered from 0 to 100 only.',
+      });
+      return;
+    }
+
+    const num = Number(val);
+    if (!Number.isFinite(num) || num < 0 || num > 100) {
+      setFeedback({
+        type: 'error',
+        message: 'Marks must be entered from 0 to 100 only.',
+      });
+      return;
+    }
+
+    const normalized = String(num);
+    setFeedback((prev) => (prev.type === 'error' ? { type: null, message: '' } : prev));
 
     setMarksDraft((prev) => ({
       ...prev,
       [studentId]: {
         ...prev[studentId],
-        mark: val,
-        status: val === '' ? 'Pending' : (prev[studentId]?.status || 'Saved'),
+        mark: normalized,
+        status: prev[studentId]?.status || 'Saved',
       },
     }));
 
@@ -192,15 +242,10 @@ export const FeedMarksView: React.FC<FeedMarksViewProps> = ({
       clearTimeout(debounceTimerRef.current);
     }
 
-    if (val !== '') {
-      const num = Number(val);
-      if (!isNaN(num) && num >= 0 && num <= 100) {
-        setAutoSaveState('saving');
-        debounceTimerRef.current = setTimeout(() => {
-          performAutoSave(studentId, val);
-        }, 400);
-      }
-    }
+    setAutoSaveState('saving');
+    debounceTimerRef.current = setTimeout(() => {
+      performAutoSave(studentId, normalized);
+    }, 400);
   };
 
   const handleMarkBlur = (studentId: string) => {
@@ -567,7 +612,7 @@ export const FeedMarksView: React.FC<FeedMarksViewProps> = ({
                 <th className="py-3 px-3">Candidate Name</th>
                 <th className="py-3 px-3">Surname</th>
                 <th className="py-3 px-3">Candidate ID</th>
-                <th className="py-3 px-3 w-40">Mark Percentage</th>
+                <th className="py-3 px-3 w-44">Mark % (0–100 only)</th>
                 <th className="py-3 px-3 w-28 text-center">Status</th>
                 <th className="py-3 px-3 w-24 text-center">Record</th>
               </tr>
@@ -591,7 +636,10 @@ export const FeedMarksView: React.FC<FeedMarksViewProps> = ({
                         <div className="flex items-center gap-1.5 w-32">
                           <input
                             type="text"
+                            inputMode="numeric"
+                            pattern="[0-9]*"
                             maxLength={3}
+                            aria-label={`Mark for ${st.name} ${st.surname} from 0 to 100`}
                             value={draft.mark}
                             onChange={(e) => handleMarkChange(st.id, e.target.value)}
                             onBlur={() => handleMarkBlur(st.id)}

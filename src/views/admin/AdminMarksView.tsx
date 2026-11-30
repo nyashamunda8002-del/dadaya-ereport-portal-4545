@@ -123,11 +123,35 @@ export const AdminMarksView: React.FC = () => {
     setEditValue(String(m.percentage));
   };
 
+  const handleEditValueChange = (rawVal: string) => {
+    const val = rawVal.trim();
+    if (val === '') {
+      setEditValue('');
+      return;
+    }
+    if (!/^\d+$/.test(val)) {
+      setNotification({ type: 'error', message: 'Marks must be entered from 0 to 100 only.' });
+      return;
+    }
+    const num = Number(val);
+    if (!Number.isFinite(num) || num < 0 || num > 100) {
+      setNotification({ type: 'error', message: 'Marks must be entered from 0 to 100 only.' });
+      return;
+    }
+    setEditValue(String(num));
+  };
+
   const handleSaveEdit = () => {
     if (!editingMark) return;
-    const num = Number(editValue);
-    if (isNaN(num) || num < 0 || num > 100) {
-      setNotification({ type: 'error', message: 'Mark must be between 0 and 100.' });
+    const trimmed = editValue.trim();
+    if (trimmed === '' || !/^\d+$/.test(trimmed)) {
+      setNotification({ type: 'error', message: 'Marks must be entered from 0 to 100 only.' });
+      setTimeout(() => setNotification(null), 3500);
+      return;
+    }
+    const num = Number(trimmed);
+    if (!Number.isFinite(num) || num < 0 || num > 100) {
+      setNotification({ type: 'error', message: 'Marks must be entered from 0 to 100 only.' });
       setTimeout(() => setNotification(null), 3500);
       return;
     }
@@ -340,12 +364,15 @@ export const AdminMarksView: React.FC = () => {
                     <td className="py-2.5 px-4 text-center font-bold text-slate-900 tabular-nums">
                       {editingMark?.id === m.id ? (
                         <input
-                          type="number"
-                          min="0"
-                          max="100"
+                          type="text"
+                          inputMode="numeric"
+                          pattern="[0-9]*"
+                          maxLength={3}
+                          placeholder="0–100"
+                          aria-label="Edit mark from 0 to 100"
                           value={editValue}
-                          onChange={(e) => setEditValue(e.target.value)}
-                          className="w-14 px-1 py-0.5 text-center border-2 border-[#1557B0] rounded-md font-bold focus:outline-hidden"
+                          onChange={(e) => handleEditValueChange(e.target.value)}
+                          className="w-16 px-1.5 py-0.5 text-center border-2 border-[#1557B0] rounded-md font-bold focus:outline-hidden"
                         />
                       ) : (
                         `${m.percentage}%`

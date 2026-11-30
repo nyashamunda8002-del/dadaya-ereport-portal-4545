@@ -16,6 +16,9 @@ import {
   Award,
   AlertTriangle,
   FileDown,
+  UserPlus,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 
 interface AdminStudentsViewProps {
@@ -41,11 +44,30 @@ export const AdminStudentsView: React.FC<AdminStudentsViewProps> = ({ onOpenRepo
     return dataService.subscribe(() => setRefreshCount((c) => c + 1));
   }, []);
 
+  const [isAddSectionOpen, setIsAddSectionOpen] = useState(true);
+  const [quickAddError, setQuickAddError] = useState<string | null>(null);
+  const [quickPasswordTouched, setQuickPasswordTouched] = useState(false);
+  const [quickIdTouched, setQuickIdTouched] = useState(false);
+  const [showQuickPassword, setShowQuickPassword] = useState(false);
+
+  const defaultClassId = classes[0]?.id || 'form-1-red';
+  const [quickForm, setQuickForm] = useState(() => ({
+    id: dataService.getNextStudentIdForClass(defaultClassId),
+    name: '',
+    surname: '',
+    classId: defaultClassId,
+    password: '',
+    gender: 'Male' as 'Male' | 'Female',
+    guardianName: '',
+    guardianPhone: '',
+    status: 'Active' as 'Active' | 'Inactive' | 'Transferred',
+  }));
+
   const [formData, setFormData] = useState({
     id: '',
     name: '',
     surname: '',
-    classId: classes[0]?.id || 'form-1-red',
+    classId: defaultClassId,
     password: '',
     gender: 'Male' as 'Male' | 'Female',
     guardianName: '',
@@ -59,21 +81,109 @@ export const AdminStudentsView: React.FC<AdminStudentsViewProps> = ({ onOpenRepo
     search: searchTerm,
   });
 
-  const handleOpenAdd = () => {
-    setFormData({
-      id: `DHS${Math.floor(100 + Math.random() * 900)}`,
+  const handleQuickFieldChange = (
+    field: 'name' | 'surname' | 'classId' | 'id' | 'password' | 'gender' | 'guardianName' | 'guardianPhone' | 'status',
+    value: string
+  ) => {
+    setQuickAddError(null);
+    setQuickForm((prev) => {
+      const next = { ...prev, [field]: value };
+
+      if (field === 'classId' && !quickIdTouched) {
+        next.id = dataService.getNextStudentIdForClass(value);
+      }
+
+      if (field === 'id') {
+        setQuickIdTouched(value.trim() !== '');
+      }
+
+      if (field === 'password') {
+        setQuickPasswordTouched(value.trim() !== '');
+      } else if ((field === 'name' || field === 'classId' || field === 'id') && !quickPasswordTouched) {
+        next.password = dataService.generateStudentPassword(next.name, next.id);
+      }
+
+      return next;
+    });
+  };
+
+  const handleQuickAddStudent = (e: React.FormEvent) => {
+    e.preventDefault();
+    setQuickAddError(null);
+
+    const cleanName = quickForm.name.trim();
+    const cleanSurname = quickForm.surname.trim();
+    const cleanId = quickForm.id.trim().toUpperCase();
+
+    if (!cleanName || !cleanSurname) {
+      setQuickAddError('Please enter both the student first name and surname.');
+      return;
+    }
+
+    if (!cleanId) {
+      setQuickAddError('Please provide a valid Student ID (e.g. DHS118).');
+      return;
+    }
+
+    if (dataService.getStudentById(cleanId)) {
+      setQuickAddError(`Student ID "${cleanId}" is already assigned. Please choose another ID.`);
+      return;
+    }
+
+    const selectedCls = classes.find((c) => c.id === quickForm.classId);
+    const className = selectedCls ? selectedCls.name : 'Lower Six Sciences';
+    const cleanPassword =
+      quickForm.password.trim() || dataService.generateStudentPassword(cleanName, cleanId);
+
+    const added = dataService.addStudent(
+      {
+        id: cleanId,
+        name: cleanName,
+        surname: cleanSurname,
+        classId: quickForm.classId,
+        className,
+        password: cleanPassword,
+        gender: quickForm.gender,
+        guardianName: quickForm.guardianName.trim(),
+        guardianPhone: quickForm.guardianPhone.trim(),
+        status: quickForm.status,
+      },
+      'Administrator',
+      'admin'
+    );
+
+    const nextSuggestedId = dataService.getNextStudentIdForClass(quickForm.classId);
+    setQuickForm({
+      id: nextSuggestedId,
       name: '',
       surname: '',
-      classId: classes[0]?.id || 'form-1-red',
+      classId: quickForm.classId,
       password: '',
       gender: 'Male',
       guardianName: '',
       guardianPhone: '',
       status: 'Active',
     });
-    setShowModalPassword(false);
-    setEditingStudent(null);
-    setIsAddModalOpen(true);
+    setQuickIdTouched(false);
+    setQuickPasswordTouched(false);
+
+    setNotification(
+      `Enrolled ${added.name} ${added.surname} (${added.id}) into ${added.className}. Portal password: ${added.password}`
+    );
+    setTimeout(() => setNotification(null), 5000);
+  };
+
+  const handleOpenAdd = () => {
+    setIsAddSectionOpen(true);
+    setQuickAddError(null);
+    const nextId = dataService.getNextStudentIdForClass(quickForm.classId);
+    setQuickForm((prev) => ({
+      ...prev,
+      id: nextId,
+      password: prev.name ? dataService.generateStudentPassword(prev.name, nextId) : '',
+    }));
+    setQuickIdTouched(false);
+    setQuickPasswordTouched(false);
   };
 
   const handleOpenEdit = (st: Student) => {
@@ -194,10 +304,186 @@ export const AdminStudentsView: React.FC<AdminStudentsViewProps> = ({ onOpenRepo
 
       {notification && (
         <div className="p-3 bg-blue-50 border border-blue-200 text-[#082B63] text-xs sm:text-sm rounded-xl flex items-center gap-2 shadow-xs">
-          <CheckCircle className="w-4 h-4 text-[#1557B0]" />
+          <CheckCircle className="w-4 h-4 text-[#1557B0] shrink-0" />
           <span className="font-medium">{notification}</span>
         </div>
       )}
+
+      {/* Dedicated Add New Student Section */}
+      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+        <div className="p-4 sm:px-5 bg-gradient-to-r from-[#082B63] to-[#1557B0] text-white flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <UserPlus className="w-5 h-5 text-blue-200 shrink-0" />
+            <div>
+              <h2 className="font-bold text-sm sm:text-base leading-tight">Add New Student</h2>
+              <p className="text-[11px] text-blue-100">
+                Register a candidate with an official School ID and student portal password.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setIsAddSectionOpen((prev) => !prev)}
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold transition-colors cursor-pointer shrink-0"
+          >
+            <span>{isAddSectionOpen ? 'Hide Form' : 'Open Form'}</span>
+            {isAddSectionOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+          </button>
+        </div>
+
+        {isAddSectionOpen && (
+          <form onSubmit={handleQuickAddStudent} className="p-4 sm:p-5 space-y-4 text-xs sm:text-sm">
+            {quickAddError && (
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                <span className="font-medium">{quickAddError}</span>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1">
+                  First Name *
+                </label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g. Liberty"
+                  value={quickForm.name}
+                  onChange={(e) => handleQuickFieldChange('name', e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:ring-2 focus:ring-[#1557B0] focus:outline-hidden"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1">
+                  Surname *
+                </label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g. Chibaya"
+                  value={quickForm.surname}
+                  onChange={(e) => handleQuickFieldChange('surname', e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:ring-2 focus:ring-[#1557B0] focus:outline-hidden"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1">
+                  Class Stream *
+                </label>
+                <select
+                  value={quickForm.classId}
+                  onChange={(e) => handleQuickFieldChange('classId', e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white font-medium focus:ring-2 focus:ring-[#1557B0] focus:outline-hidden"
+                >
+                  {classes.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1">
+                  School ID *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={quickForm.id}
+                  onChange={(e) => handleQuickFieldChange('id', e.target.value.toUpperCase())}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono font-bold text-[#082B63] uppercase focus:ring-2 focus:ring-[#1557B0] focus:outline-hidden"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1">
+                  Portal Password
+                </label>
+                <div className="relative">
+                  <input
+                    type={showQuickPassword ? 'text' : 'password'}
+                    placeholder="Auto: firstname@id"
+                    value={quickForm.password}
+                    onChange={(e) => handleQuickFieldChange('password', e.target.value)}
+                    className="w-full pl-3 pr-9 py-2 rounded-xl border border-slate-200 font-mono text-xs focus:ring-2 focus:ring-[#1557B0] focus:outline-hidden"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowQuickPassword((v) => !v)}
+                    className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-700 cursor-pointer"
+                    aria-label="Toggle password visibility"
+                  >
+                    {showQuickPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1">
+                  Gender
+                </label>
+                <select
+                  value={quickForm.gender}
+                  onChange={(e) => handleQuickFieldChange('gender', e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white focus:ring-2 focus:ring-[#1557B0] focus:outline-hidden"
+                >
+                  <option value="Male">Male</option>
+                  <option value="Female">Female</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1">
+                  Guardian Name
+                </label>
+                <input
+                  type="text"
+                  placeholder="Optional"
+                  value={quickForm.guardianName}
+                  onChange={(e) => handleQuickFieldChange('guardianName', e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:ring-2 focus:ring-[#1557B0] focus:outline-hidden"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1">
+                  Guardian Phone
+                </label>
+                <input
+                  type="text"
+                  placeholder="+263 77..."
+                  value={quickForm.guardianPhone}
+                  onChange={(e) => handleQuickFieldChange('guardianPhone', e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:ring-2 focus:ring-[#1557B0] focus:outline-hidden"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-slate-100">
+              <p className="text-[11px] text-slate-500">
+                Leave Portal Password blank or keep the suggested format (e.g.{' '}
+                <span className="font-mono font-semibold text-slate-700">
+                  {quickForm.name
+                    ? dataService.generateStudentPassword(quickForm.name, quickForm.id)
+                    : 'firstname@118'}
+                </span>
+                ). Works both online and offline.
+              </p>
+              <button
+                type="submit"
+                className="inline-flex items-center justify-center gap-1.5 px-5 py-2 bg-[#1557B0] hover:bg-[#082B63] text-white rounded-xl text-xs font-bold shadow-xs transition-all cursor-pointer active:scale-[0.99] shrink-0"
+              >
+                <UserPlus className="w-4 h-4" />
+                <span>Add Student</span>
+              </button>
+            </div>
+          </form>
+        )}
+      </div>
 
       {/* Filter & Search Bar */}
       <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/80 shadow-xs grid grid-cols-1 sm:grid-cols-3 gap-4">

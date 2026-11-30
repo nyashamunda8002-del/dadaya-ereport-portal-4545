@@ -63,6 +63,7 @@ const MainAppContent: React.FC = () => {
   const [reportModalTerm, setReportModalTerm] = useState<'Term 1' | 'Term 2' | 'Term 3'>('Term 1');
 
   const [feedMarksClassId, setFeedMarksClassId] = useState<string>('lower-six-sciences');
+  const [openTeacherAddStudent, setOpenTeacherAddStudent] = useState(false);
 
   const handleOpenReportCard = (studentId: string, term?: string) => {
     setReportModalStudentId(studentId);
@@ -77,10 +78,14 @@ const MainAppContent: React.FC = () => {
     setReportModalStudentId(null);
   };
 
-  const handleTeacherNavigate = (tab: string, context?: { classId?: string }) => {
+  const handleTeacherNavigate = (
+    tab: string,
+    context?: { classId?: string; openAddStudent?: boolean }
+  ) => {
     if (context?.classId) {
       setFeedMarksClassId(context.classId);
     }
+    setOpenTeacherAddStudent(Boolean(context?.openAddStudent));
     setCurrentTab(tab);
   };
 
@@ -159,6 +164,7 @@ const MainAppContent: React.FC = () => {
               {currentTab === 'classes' && (
                 <TeacherClassesView
                   initialClassId={feedMarksClassId}
+                  initialOpenAddStudent={openTeacherAddStudent}
                   onOpenReportCard={handleOpenReportCard}
                 />
               )}
