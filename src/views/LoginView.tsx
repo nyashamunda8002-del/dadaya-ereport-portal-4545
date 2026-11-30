@@ -264,14 +264,24 @@ export const LoginView: React.FC = () => {
 
           {/* FORM 1: Teacher Login */}
           {activePortal === 'teacher' && (
-            <form onSubmit={handleTeacherSubmit} className="space-y-4">
+            <form key="teacher-login-form" autoComplete="off" onSubmit={handleTeacherSubmit} className="space-y-4">
               <div>
-                <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                <label htmlFor="teacher-portal-email" className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1.5">
                   TEACHER EMAIL ADDRESS
                 </label>
                 <input
+                  id="teacher-portal-email"
+                  name="teacher_portal_email"
                   type="email"
                   required
+                  autoComplete="off"
+                  readOnly
+                  onFocus={(e) => {
+                    e.currentTarget.readOnly = false;
+                  }}
+                  onPointerDown={(e) => {
+                    e.currentTarget.readOnly = false;
+                  }}
                   placeholder="Enter your email address"
                   value={teacherForm.email}
                   onChange={(e) => setTeacherForm({ ...teacherForm, email: e.target.value })}
@@ -281,7 +291,7 @@ export const LoginView: React.FC = () => {
 
               <div>
                 <div className="flex items-center justify-between mb-1.5">
-                  <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider">
+                  <label htmlFor="teacher-portal-password" className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider">
                     PASSWORD
                   </label>
                   <button
@@ -294,8 +304,18 @@ export const LoginView: React.FC = () => {
                 </div>
                 <div className="relative">
                   <input
+                    id="teacher-portal-password"
+                    name="teacher_portal_password"
                     type={showPassword ? 'text' : 'password'}
                     required
+                    autoComplete="new-password"
+                    readOnly
+                    onFocus={(e) => {
+                      e.currentTarget.readOnly = false;
+                    }}
+                    onPointerDown={(e) => {
+                      e.currentTarget.readOnly = false;
+                    }}
                     placeholder="••••••••••"
                     value={teacherForm.password}
                     onChange={(e) => setTeacherForm({ ...teacherForm, password: e.target.value })}
@@ -323,14 +343,24 @@ export const LoginView: React.FC = () => {
 
           {/* FORM 2: Administrator Login */}
           {activePortal === 'admin' && (
-            <form onSubmit={handleAdminSubmit} className="space-y-4">
+            <form key="admin-login-form" autoComplete="off" onSubmit={handleAdminSubmit} className="space-y-4">
               <div>
-                <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                <label htmlFor="admin-portal-email" className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1.5">
                   ADMINISTRATOR EMAIL
                 </label>
                 <input
+                  id="admin-portal-email"
+                  name="admin_portal_email"
                   type="email"
                   required
+                  autoComplete="off"
+                  readOnly
+                  onFocus={(e) => {
+                    e.currentTarget.readOnly = false;
+                  }}
+                  onPointerDown={(e) => {
+                    e.currentTarget.readOnly = false;
+                  }}
                   placeholder="Enter administrator email"
                   value={adminForm.email}
                   onChange={(e) => setAdminForm({ ...adminForm, email: e.target.value })}
@@ -340,7 +370,7 @@ export const LoginView: React.FC = () => {
 
               <div>
                 <div className="flex items-center justify-between mb-1.5">
-                  <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider">
+                  <label htmlFor="admin-portal-password" className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider">
                     PASSWORD
                   </label>
                   <button
@@ -353,8 +383,18 @@ export const LoginView: React.FC = () => {
                 </div>
                 <div className="relative">
                   <input
+                    id="admin-portal-password"
+                    name="admin_portal_password"
                     type={showPassword ? 'text' : 'password'}
                     required
+                    autoComplete="new-password"
+                    readOnly
+                    onFocus={(e) => {
+                      e.currentTarget.readOnly = false;
+                    }}
+                    onPointerDown={(e) => {
+                      e.currentTarget.readOnly = false;
+                    }}
                     placeholder="••••••••••"
                     value={adminForm.password}
                     onChange={(e) => setAdminForm({ ...adminForm, password: e.target.value })}
@@ -382,9 +422,9 @@ export const LoginView: React.FC = () => {
 
           {/* FORM 3: Student Sign In (School ID and Password) */}
           {activePortal === 'student' && (
-            <form onSubmit={handleStudentSubmit} className="space-y-4">
+            <form key="student-login-form" autoComplete="off" onSubmit={handleStudentSubmit} className="space-y-4">
               <div>
-                <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                <label htmlFor="student-school-id" className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1.5">
                   STUDENT SCHOOL ID
                 </label>
                 <div className="flex items-center w-full rounded-2xl border border-slate-200 bg-white focus-within:ring-2 focus-within:ring-[#1557B0] overflow-hidden transition-all">
@@ -392,13 +432,25 @@ export const LoginView: React.FC = () => {
                     DHS
                   </span>
                   <input
+                    id="student-school-id"
+                    name="student_candidate_number"
                     type="text"
                     inputMode="numeric"
                     required
+                    autoComplete="one-time-code"
+                    readOnly
+                    onFocus={(e) => {
+                      e.currentTarget.readOnly = false;
+                    }}
+                    onPointerDown={(e) => {
+                      e.currentTarget.readOnly = false;
+                    }}
                     placeholder="301"
                     value={studentForm.schoolId}
                     onChange={(e) => {
-                      const clean = e.target.value.toUpperCase().replace(/^DHS/i, '').replace(/\s+/g, '');
+                      const raw = e.target.value;
+                      if (raw.includes('@')) return;
+                      const clean = raw.toUpperCase().replace(/^DHS/i, '').replace(/\s+/g, '');
                       setStudentForm({ ...studentForm, schoolId: clean });
                     }}
                     className="flex-1 pr-4 py-3 text-sm bg-transparent text-slate-900 focus:outline-hidden font-mono tracking-wider uppercase"
@@ -409,7 +461,7 @@ export const LoginView: React.FC = () => {
 
               <div>
                 <div className="flex items-center justify-between mb-1.5">
-                  <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider">
+                  <label htmlFor="student-portal-password" className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider">
                     PASSWORD
                   </label>
                   <button
@@ -422,11 +474,21 @@ export const LoginView: React.FC = () => {
                 </div>
                 <div className="relative">
                   <input
+                    id="student-portal-password"
+                    name="student_portal_password"
                     type={showPassword ? 'text' : 'password'}
                     required
+                    autoComplete="new-password"
                     autoCapitalize="none"
                     autoCorrect="off"
                     spellCheck={false}
+                    readOnly
+                    onFocus={(e) => {
+                      e.currentTarget.readOnly = false;
+                    }}
+                    onPointerDown={(e) => {
+                      e.currentTarget.readOnly = false;
+                    }}
                     placeholder="Enter your register password"
                     value={studentForm.password}
                     onChange={(e) => setStudentForm({ ...studentForm, password: e.target.value })}
