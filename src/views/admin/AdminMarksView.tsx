@@ -322,7 +322,7 @@ export const AdminMarksView: React.FC = () => {
             <option value="all">All Statuses</option>
             <option value="Saved">Saved</option>
             <option value="Submitted">Submitted</option>
-            <option value="Approved">Approved</option>
+            <option value="Approved">Approved / Verified</option>
           </select>
         </div>
 
@@ -410,7 +410,7 @@ export const AdminMarksView: React.FC = () => {
                               : 'bg-amber-500'
                           }`}
                         />
-                        {m.status}
+                        {m.status === 'Approved' ? 'Approved • Verified' : m.status}
                       </span>
                     </td>
                     <td className="py-3 px-4 text-center">

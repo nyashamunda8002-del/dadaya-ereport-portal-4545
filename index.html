@@ -7,16 +7,21 @@
       // Allow browser extensions/interceptors to cleanly assign window.fetch
       try {
         if (typeof window !== 'undefined' && window.fetch) {
-          var origFetch = window.fetch;
-          var desc = Object.getOwnPropertyDescriptor(window, 'fetch');
-          if (desc && !desc.writable && !desc.set) {
-            var activeFetch = origFetch;
-            Object.defineProperty(window, 'fetch', {
-              get: function() { return activeFetch; },
-              set: function(val) { activeFetch = val; },
-              configurable: true,
-              enumerable: true
-            });
+          var origFetch = window.fetch.bind(window);
+          var ownDesc = Object.getOwnPropertyDescriptor(window, 'fetch');
+          var proto = Object.getPrototypeOf(window);
+          var protoDesc = proto ? Object.getOwnPropertyDescriptor(proto, 'fetch') : null;
+          var targetDesc = ownDesc || protoDesc;
+          if (!targetDesc || (!targetDesc.writable && !targetDesc.set)) {
+            if (!ownDesc || ownDesc.configurable) {
+              var activeFetch = origFetch;
+              Object.defineProperty(window, 'fetch', {
+                get: function() { return activeFetch; },
+                set: function(val) { activeFetch = val; },
+                configurable: true,
+                enumerable: true
+              });
+            }
           }
         }
       } catch (e) {}

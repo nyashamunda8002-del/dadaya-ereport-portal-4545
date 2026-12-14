@@ -1,6 +1,11 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { User, UserRole, Student, Teacher } from '../types';
 import dataService from '../services/dataService';
+import { authenticateStaffSession, clearStaffSession } from '../services/smsService';
+import {
+  syncTeacherAccountToFirebaseAuth,
+  verifyTeacherPasswordWithFirebaseAuth,
+} from '../services/teacherPasswordResetService';
 
 interface AuthContextType {
   currentUser: User | null;
@@ -264,8 +269,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const cleanEmail = email.trim().toLowerCase();
     const cleanPassword = password.trim();
 
-    // Look up teacher by email
-    let teacher = dataService.getTeachers().find((t) => t.email.toLowerCase() === cleanEmail);
+    // Look up teacher by email (checking Firestore if not yet cached locally)
+    let teacher = await dataService.fetchTeacherByEmail(cleanEmail);
 
     // If teacher Gunda was requested but not found in cached storage, provision now
     if (!teacher && cleanEmail === 'gunda@gmail.com') {
@@ -292,14 +297,43 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       };
     }
 
-    // Verify password: for gunda@gmail.com password is "gunda"
-    const expectedPassword = teacher.password || (cleanEmail === 'gunda@gmail.com' ? 'gunda' : 'password123');
-    if (cleanPassword !== expectedPassword) {
-      setIsLoading(false);
-      return {
-        success: false,
-        error: 'Incorrect teacher password. Please verify your password.',
-      };
+    // Verify password: keep existing portal password behavior intact, and also accept
+    // passwords reset directly through Firebase Authentication verification.
+    // Accounts marked requiresPasswordReset with no saved password cannot use legacy fallback.
+    if (teacher.requiresPasswordReset && !teacher.password) {
+      const firebaseVerified = await verifyTeacherPasswordWithFirebaseAuth(cleanEmail, cleanPassword);
+      if (firebaseVerified) {
+        await dataService.updateTeacherPasswordAfterVerification(cleanEmail, cleanPassword);
+      } else {
+        setIsLoading(false);
+        return {
+          success: false,
+          error:
+            'Please set your teacher password first by clicking "Forgot password?" to verify your email or using "Register as Teacher".',
+        };
+      }
+    } else {
+      const expectedPassword =
+        teacher.password || (cleanEmail === 'gunda@gmail.com' ? 'gunda' : 'password123');
+      let passwordVerified = cleanPassword === expectedPassword;
+
+      if (!passwordVerified) {
+        const firebaseVerified = await verifyTeacherPasswordWithFirebaseAuth(cleanEmail, cleanPassword);
+        if (firebaseVerified) {
+          passwordVerified = true;
+          await dataService.updateTeacherPasswordAfterVerification(cleanEmail, cleanPassword);
+        }
+      } else if (cleanPassword.length >= 6) {
+        syncTeacherAccountToFirebaseAuth(cleanEmail, cleanPassword).catch(() => {});
+      }
+
+      if (!passwordVerified) {
+        setIsLoading(false);
+        return {
+          success: false,
+          error: 'Incorrect teacher password. Please verify your password.',
+        };
+      }
     }
 
     const user: User = {
@@ -314,6 +348,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setCurrentTeacher(teacher);
     setCurrentStudent(null);
     saveSession(user);
+
+    authenticateStaffSession({
+      role: 'teacher',
+      email: teacher.email,
+      password,
+    }).catch(() => {});
 
     dataService.logActivity({
       user: teacher.title,
@@ -354,6 +394,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setCurrentStudent(null);
     setCurrentTeacher(null);
     saveSession(user);
+
+    authenticateStaffSession({
+      role: 'admin',
+      email: cleanEmail,
+      password: cleanPassword,
+    }).catch(() => {});
 
     dataService.logActivity({
       user: 'Administrator',
@@ -425,6 +471,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         action: 'User signed out',
       });
     }
+    clearStaffSession().catch(() => {});
     setCurrentUser(null);
     setCurrentStudent(null);
     setCurrentTeacher(null);

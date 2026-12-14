@@ -113,6 +113,31 @@
         "email": { "type": "string", "maxLength": 100 }
       },
       "required": ["schoolName", "motto", "currentTerm", "currentAcademicYear"]
+    },
+    "smsLog": {
+      "title": "SmsLog",
+      "description": "Dispatched SMS gateway notification log",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recipientPhone": { "type": "string", "maxLength": 30 },
+        "recipientName": { "type": "string", "maxLength": 120 },
+        "studentId": { "type": "string", "maxLength": 32 },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "classId": { "type": "string", "maxLength": 64 },
+        "className": { "type": "string", "maxLength": 100 },
+        "message": { "type": "string", "maxLength": 700 },
+        "category": { "type": "string", "enum": ["results", "announcement", "fee_reminder", "custom"] },
+        "provider": { "type": "string", "maxLength": 40 },
+        "mode": { "type": "string", "enum": ["live", "sandbox"] },
+        "status": { "type": "string", "enum": ["Sent", "Queued", "Sandbox", "Failed"] },
+        "providerMessageId": { "type": "string", "maxLength": 120 },
+        "errorMessage": { "type": "string", "maxLength": 300 },
+        "sentBy": { "type": "string", "maxLength": 100 },
+        "sentByRole": { "type": "string", "enum": ["admin", "teacher"] },
+        "createdAt": { "type": "string", "maxLength": 50 }
+      },
+      "required": ["id", "recipientPhone", "recipientName", "message", "category", "provider", "mode", "status", "sentBy", "sentByRole", "createdAt"]
     }
   },
   "firestore": {
@@ -139,6 +164,10 @@
     "/activityLogs/{logId}": {
       "schema": { "$ref": "#/entities/activityLog" },
       "description": "System activity logs"
+    },
+    "/smsLogs/{logId}": {
+      "schema": { "$ref": "#/entities/smsLog" },
+      "description": "SMS gateway dispatch logs"
     },
     "/settings/{settingId}": {
       "schema": { "$ref": "#/entities/schoolSettings" },

@@ -5,6 +5,7 @@ import Sidebar from './components/Sidebar';
 import ReportCardModal from './components/ReportCardModal';
 import LoginView from './views/LoginView';
 import GundaDigitalsFloatingBadge from './components/GundaDigitalsFloatingBadge';
+import TeacherForgotPasswordModal from './components/TeacherForgotPasswordModal';
 
 // Teacher Views
 import TeacherDashboard from './views/teacher/TeacherDashboard';
@@ -27,6 +28,7 @@ import AdminMarksView from './views/admin/AdminMarksView';
 import AdminReportsView from './views/admin/AdminReportsView';
 import AdminActivityLogsView from './views/admin/AdminActivityLogsView';
 import AdminSettingsView from './views/admin/AdminSettingsView';
+import SmsGatewayView from './views/shared/SmsGatewayView';
 
 import dataService from './services/dataService';
 
@@ -41,6 +43,11 @@ const MainAppContent: React.FC = () => {
   const [currentTab, setCurrentTab] = useState<string>(() => getRoleDashboardTab(role));
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [, setDataVersion] = useState(0);
+  const [activeResetOobCode, setActiveResetOobCode] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const params = new URLSearchParams(window.location.search);
+    return params.get('mode') === 'resetPassword' ? params.get('oobCode') : null;
+  });
 
   useEffect(() => {
     return dataService.subscribe(() => {
@@ -151,7 +158,8 @@ const MainAppContent: React.FC = () => {
         />
 
         {/* Main Content Area */}
-        <main className="flex-1 bg-[#F4F7FC] p-3 sm:p-6 lg:p-8 min-w-0 max-w-full overflow-x-hidden overflow-y-auto">
+        <main className="flex-1 bg-[#F4F7FC] p-3 sm:p-6 lg:p-8 min-w-0 max-w-full overflow-x-hidden overflow-y-auto flex flex-col">
+          <div className="flex-1">
           {/* TEACHER VIEWS */}
           {role === 'teacher' && (
             <>
@@ -177,6 +185,7 @@ const MainAppContent: React.FC = () => {
               {currentTab === 'report-cards' && (
                 <TeacherReportCardsView onOpenReportCard={handleOpenReportCard} />
               )}
+              {currentTab === 'teacher-sms' && <SmsGatewayView />}
               {currentTab === 'settings' && <TeacherSettingsView />}
             </>
           )}
@@ -216,9 +225,18 @@ const MainAppContent: React.FC = () => {
                 <AdminReportsView onOpenReportCard={handleOpenReportCard} />
               )}
               {currentTab === 'admin-logs' && <AdminActivityLogsView />}
+              {currentTab === 'admin-sms' && <SmsGatewayView />}
               {currentTab === 'admin-settings' && <AdminSettingsView />}
             </>
           )}
+          </div>
+
+          <footer className="no-print mt-8 pt-4 border-t border-slate-200/70 flex flex-wrap items-center justify-between gap-3">
+            <span className="text-[11px] font-medium text-slate-400">
+              © 2026 Dadaya High School • E-REPORT Portal
+            </span>
+            <GundaDigitalsFloatingBadge />
+          </footer>
         </main>
       </div>
 
@@ -228,6 +246,14 @@ const MainAppContent: React.FC = () => {
         reportCard={activeReportCard}
         onClose={handleCloseReportCard}
       />
+
+      {/* Handle Firebase Teacher Password Reset link if opened while signed in */}
+      <TeacherForgotPasswordModal
+        isOpen={Boolean(activeResetOobCode)}
+        initialOobCode={activeResetOobCode}
+        onClose={() => setActiveResetOobCode(null)}
+        onResetComplete={() => setActiveResetOobCode(null)}
+      />
     </div>
   );
 };
@@ -236,7 +262,6 @@ export default function App() {
   return (
     <AuthProvider>
       <MainAppContent />
-      <GundaDigitalsFloatingBadge />
     </AuthProvider>
   );
 }

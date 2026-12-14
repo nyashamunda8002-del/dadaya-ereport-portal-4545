@@ -1,6 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { DadayaCrest } from '../components/DadayaLogo';
+import GundaDigitalsFloatingBadge from '../components/GundaDigitalsFloatingBadge';
+import TeacherForgotPasswordModal from '../components/TeacherForgotPasswordModal';
+import TeacherRegisterModal from '../components/TeacherRegisterModal';
 import dataService from '../services/dataService';
 import {
   Eye,
@@ -25,6 +28,9 @@ export const LoginView: React.FC = () => {
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState(false);
   const [showForgotPassword, setShowForgotPassword] = useState(false);
+  const [showTeacherForgotPassword, setShowTeacherForgotPassword] = useState(false);
+  const [showTeacherRegister, setShowTeacherRegister] = useState(false);
+  const [resetOobCode, setResetOobCode] = useState<string | null>(null);
 
   // Network and offline sync state
   const [isOnline, setIsOnline] = useState<boolean>(() => dataService.getIsOnline());
@@ -35,6 +41,16 @@ export const LoginView: React.FC = () => {
   const [classes, setClasses] = useState(dataService.getClasses());
 
   useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      const mode = params.get('mode');
+      const oobCode = params.get('oobCode');
+      if (mode === 'resetPassword' && oobCode) {
+        setActivePortal('teacher');
+        setResetOobCode(oobCode);
+        setShowTeacherForgotPassword(true);
+      }
+    }
     return dataService.subscribe(() => {
       setClasses(dataService.getClasses());
       setIsOnline(dataService.getIsOnline());
@@ -296,7 +312,10 @@ export const LoginView: React.FC = () => {
                   </label>
                   <button
                     type="button"
-                    onClick={() => setShowForgotPassword(true)}
+                    onClick={() => {
+                      setResetOobCode(null);
+                      setShowTeacherForgotPassword(true);
+                    }}
                     className="text-xs font-semibold text-[#1557B0] hover:underline cursor-pointer"
                   >
                     Forgot password?
@@ -338,6 +357,19 @@ export const LoginView: React.FC = () => {
               >
                 {isLoading ? 'Authenticating...' : 'Sign In to Faculty Portal'}
               </button>
+
+              <div className="pt-2 text-center">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setErrorMsg(null);
+                    setShowTeacherRegister(true);
+                  }}
+                  className="text-xs font-semibold text-[#1557B0] hover:text-[#082B63] hover:underline cursor-pointer"
+                >
+                  New faculty? Register as Teacher
+                </button>
+              </div>
             </form>
           )}
 
@@ -528,11 +560,9 @@ export const LoginView: React.FC = () => {
       </main>
 
       {/* 4. Subtle Clean Footer */}
-      <footer className="relative z-10 w-full py-4 px-4 text-center text-xs text-white/85 font-medium tracking-wide drop-shadow-md space-y-1">
+      <footer className="relative z-10 w-full py-4 px-4 text-center text-xs text-white/85 font-medium tracking-wide drop-shadow-md flex flex-col items-center gap-2.5">
         <div>© 2026 Dadaya High School • Education for Life • Imfundo Yempilo • Dzidzo Youpenyu</div>
-        <div className="text-[11px] text-blue-200/90 font-semibold">
-          Nyasha Munda · Gunda Digitals
-        </div>
+        <GundaDigitalsFloatingBadge />
       </footer>
 
       {/* Forgot Password Modal */}
@@ -575,6 +605,42 @@ export const LoginView: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* Teacher Firebase Forgot Password & Email Verification Modal */}
+      <TeacherForgotPasswordModal
+        isOpen={showTeacherForgotPassword}
+        initialEmail={teacherForm.email}
+        initialOobCode={resetOobCode}
+        onClose={() => {
+          setShowTeacherForgotPassword(false);
+          setResetOobCode(null);
+        }}
+        onResetComplete={(verifiedEmail) => {
+          setShowTeacherForgotPassword(false);
+          setResetOobCode(null);
+          setActivePortal('teacher');
+          setTeacherForm({ email: verifiedEmail, password: '' });
+          setErrorMsg(null);
+          setSuccessMsg(
+            `Password updated for ${verifiedEmail}. Sign in below using your new password.`
+          );
+        }}
+      />
+      {/* Teacher Self-Registration Modal */}
+      <TeacherRegisterModal
+        isOpen={showTeacherRegister}
+        initialEmail={teacherForm.email}
+        onClose={() => setShowTeacherRegister(false)}
+        onRegistered={(registeredEmail) => {
+          setShowTeacherRegister(false);
+          setActivePortal('teacher');
+          setTeacherForm({ email: registeredEmail, password: '' });
+          setErrorMsg(null);
+          setSuccessMsg(
+            `Teacher account registered for ${registeredEmail}. Sign in below using your password.`
+          );
+        }}
+      />
     </div>
   );
 };

@@ -14,6 +14,7 @@ import {
   BookOpen,
   Award,
   X,
+  MessageSquare,
 } from 'lucide-react';
 
 interface SidebarProps {
@@ -38,6 +39,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         { id: 'classes', label: 'My Class', icon: LayoutGrid },
         { id: 'feed-marks', label: 'Feed Marks', icon: Edit3 },
         { id: 'report-cards', label: 'Reports', icon: FileBarChart2 },
+        { id: 'teacher-sms', label: 'SMS & Gmail', icon: MessageSquare },
         { id: 'settings', label: 'Settings', icon: Settings },
       ];
     }
@@ -60,6 +62,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       { id: 'admin-subjects', label: 'Subjects', icon: BookOpen },
       { id: 'admin-marks', label: 'Feed Marks', icon: Edit3 },
       { id: 'admin-report-cards', label: 'Reports', icon: FileBarChart2 },
+      { id: 'admin-sms', label: 'SMS & Gmail', icon: MessageSquare },
       { id: 'admin-settings', label: 'Settings', icon: Settings },
     ];
   };

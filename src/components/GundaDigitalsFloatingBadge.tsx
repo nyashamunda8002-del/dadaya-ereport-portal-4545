@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
 import { X, ArrowDown } from 'lucide-react';
 
-export const GundaDigitalsFloatingBadge: React.FC = () => {
+export const GundaDigitalsFloatingBadge: React.FC<{ className?: string }> = ({
+  className = '',
+}) => {
   const [isOpen, setIsOpen] = useState(false);
 
   // High-visibility official Gunda Digitals brand logo
@@ -9,16 +11,16 @@ export const GundaDigitalsFloatingBadge: React.FC = () => {
 
   return (
     <>
-      {/* Floating Pill Trigger Button with Enlarged High-Visibility Logo */}
+      {/* Non-overlapping Docked Badge Trigger Button */}
       <button
         type="button"
         onClick={() => setIsOpen(true)}
-        className="no-print fixed bottom-3 right-3 sm:bottom-5 sm:right-5 z-30 flex items-center gap-2.5 sm:gap-3 pl-1.5 sm:pl-2 pr-3 sm:pr-4 py-1.5 sm:py-2 bg-white/95 hover:bg-white text-slate-800 rounded-full shadow-xl hover:shadow-2xl border-2 border-slate-200/90 backdrop-blur-md transition-all duration-200 hover:scale-105 active:scale-95 cursor-pointer group"
+        className={`no-print inline-flex items-center gap-2.5 pl-1.5 pr-3.5 py-1.5 bg-white/95 hover:bg-white text-slate-800 rounded-full shadow-sm hover:shadow-md border border-slate-200/90 transition-all duration-200 hover:scale-[1.02] active:scale-95 cursor-pointer group ${className}`}
         title="Nyasha Munda · Gunda Digitals"
         aria-label="Nyasha Munda · Gunda Digitals"
       >
-        {/* Enlarged, Easily Identified Logo Container */}
-        <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-full overflow-hidden flex items-center justify-center bg-[#0d121d] shrink-0 border-2 border-[#1557B0]/30 shadow-md group-hover:border-[#1557B0] transition-colors p-1">
+        {/* Easily Identified Logo Container */}
+        <div className="w-8 h-8 rounded-full overflow-hidden flex items-center justify-center bg-[#0d121d] shrink-0 border border-[#1557B0]/30 shadow-xs group-hover:border-[#1557B0] transition-colors p-1">
           <img
             src={logoSrc}
             alt="Gunda Digitals Logo"
@@ -26,10 +28,10 @@ export const GundaDigitalsFloatingBadge: React.FC = () => {
           />
         </div>
         <div className="flex flex-col text-left">
-          <span className="text-xs sm:text-sm font-black tracking-tight text-[#082B63] group-hover:text-[#1557B0] transition-colors leading-tight">
+          <span className="text-xs font-black tracking-tight text-[#082B63] group-hover:text-[#1557B0] transition-colors leading-tight">
             Gunda Digitals
           </span>
-          <span className="text-[10px] text-slate-500 font-semibold tracking-wide">
+          <span className="text-[10px] text-slate-500 font-semibold tracking-wide leading-tight">
             Nyasha Munda
           </span>
         </div>

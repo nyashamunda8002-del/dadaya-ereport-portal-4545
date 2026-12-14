@@ -20,7 +20,7 @@ export const AdminClassesView: React.FC = () => {
     name: 'Lower 6 Sciences',
     formLevel: 'Lower 6' as SchoolClass['formLevel'],
     stream: 'Sciences',
-    academicYear: '2025/2026',
+    academicYear: dataService.getSettings().currentAcademicYear || '2026',
   });
 
   const handleAddClass = (e: React.FormEvent) => {
@@ -45,7 +45,7 @@ export const AdminClassesView: React.FC = () => {
       name: 'Lower 6 Arts',
       formLevel: 'Lower 6',
       stream: 'Arts',
-      academicYear: '2025/2026',
+      academicYear: dataService.getSettings().currentAcademicYear || '2026',
     });
   };
 

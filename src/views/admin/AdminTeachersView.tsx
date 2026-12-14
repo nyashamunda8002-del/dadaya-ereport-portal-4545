@@ -1,24 +1,32 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import dataService from '../../services/dataService';
 import { Teacher, SchoolClass, Subject } from '../../types';
 import {
   Plus,
   Search,
-  Briefcase,
   Edit2,
-  CheckCircle,
   X,
   Mail,
   Phone,
+  AlertTriangle,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
+import { syncTeacherAccountToFirebaseAuth } from '../../services/teacherPasswordResetService';
 
 export const AdminTeachersView: React.FC = () => {
+  const [, setRefreshCount] = useState(0);
+  useEffect(() => {
+    return dataService.subscribe(() => setRefreshCount((c) => c + 1));
+  }, []);
+
   const classes = dataService.getClasses();
   const subjects = dataService.getSubjects();
 
   const [searchTerm, setSearchTerm] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingTeacher, setEditingTeacher] = useState<Teacher | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
 
   const [formData, setFormData] = useState({
     name: '',
@@ -27,10 +35,12 @@ export const AdminTeachersView: React.FC = () => {
     email: '',
     ecNumber: '',
     phone: '',
+    password: '',
     assignedClassIds: [] as string[],
     assignedSubjectIds: [] as string[],
     status: 'Active' as 'Active' | 'On Leave',
   });
+  const [showPortalPassword, setShowPortalPassword] = useState(false);
 
   const teachers = dataService.getTeachers().filter((t) => {
     if (!searchTerm) return true;
@@ -45,6 +55,8 @@ export const AdminTeachersView: React.FC = () => {
   });
 
   const handleOpenAdd = () => {
+    setFormError(null);
+    setShowPortalPassword(false);
     setFormData({
       name: '',
       surname: '',
@@ -52,6 +64,7 @@ export const AdminTeachersView: React.FC = () => {
       email: '',
       ecNumber: `EC${Math.floor(10000 + Math.random() * 90000)}`,
       phone: '+263 77 ',
+      password: '',
       assignedClassIds: [classes[0]?.id || 'form-1-red'],
       assignedSubjectIds: [subjects[0]?.id || 'maths'],
       status: 'Active',
@@ -61,6 +74,8 @@ export const AdminTeachersView: React.FC = () => {
   };
 
   const handleOpenEdit = (tch: Teacher) => {
+    setFormError(null);
+    setShowPortalPassword(false);
     setEditingTeacher(tch);
     setFormData({
       name: tch.name,
@@ -69,6 +84,7 @@ export const AdminTeachersView: React.FC = () => {
       email: tch.email,
       ecNumber: tch.ecNumber,
       phone: tch.phone || '',
+      password: '',
       assignedClassIds: [...tch.assignedClassIds],
       assignedSubjectIds: [...tch.assignedSubjectIds],
       status: tch.status,
@@ -102,35 +118,56 @@ export const AdminTeachersView: React.FC = () => {
 
   const handleSaveTeacher = (e: React.FormEvent) => {
     e.preventDefault();
+    setFormError(null);
     if (!formData.name.trim() || !formData.surname.trim() || !formData.email.trim()) {
-      alert('Please fill out all required fields.');
+      setFormError('Please fill out all required fields (First Name, Surname, and Email).');
       return;
     }
 
+    const cleanPassword = formData.password.trim();
+    if (cleanPassword && cleanPassword.length < 6) {
+      setFormError('Portal password must be at least 6 characters long.');
+      return;
+    }
+
+    const cleanEmail = formData.email.trim();
+
     if (editingTeacher) {
-      dataService.updateTeacher(editingTeacher.id, {
+      const updates: Partial<Teacher> = {
         name: formData.name.trim(),
         surname: formData.surname.trim(),
         title: formData.title.trim() || `${formData.name} ${formData.surname}`,
-        email: formData.email.trim(),
+        email: cleanEmail,
         ecNumber: formData.ecNumber.trim(),
         phone: formData.phone.trim(),
         assignedClassIds: formData.assignedClassIds,
         assignedSubjectIds: formData.assignedSubjectIds,
         status: formData.status,
-      });
+      };
+      if (cleanPassword) {
+        updates.password = cleanPassword;
+        updates.requiresPasswordReset = false;
+      }
+      dataService.updateTeacher(editingTeacher.id, updates);
     } else {
       dataService.addTeacher({
         name: formData.name.trim(),
         surname: formData.surname.trim(),
         title: formData.title.trim() || `${formData.name} ${formData.surname}`,
-        email: formData.email.trim(),
+        email: cleanEmail,
         ecNumber: formData.ecNumber.trim(),
         phone: formData.phone.trim(),
+        ...(cleanPassword
+          ? { password: cleanPassword, requiresPasswordReset: false }
+          : { password: '', requiresPasswordReset: true }),
         assignedClassIds: formData.assignedClassIds,
         assignedSubjectIds: formData.assignedSubjectIds,
         status: formData.status,
       });
+    }
+
+    if (cleanPassword) {
+      syncTeacherAccountToFirebaseAuth(cleanEmail, cleanPassword).catch(() => {});
     }
 
     setIsModalOpen(false);
@@ -279,6 +316,12 @@ export const AdminTeachersView: React.FC = () => {
             </div>
 
             <form onSubmit={handleSaveTeacher} className="p-6 space-y-4 text-xs sm:text-sm">
+              {formError && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                  <span className="font-medium">{formError}</span>
+                </div>
+              )}
               <div className="grid grid-cols-3 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">Title</label>
@@ -313,7 +356,7 @@ export const AdminTeachersView: React.FC = () => {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">Email</label>
                   <input
@@ -334,6 +377,50 @@ export const AdminTeachersView: React.FC = () => {
                     onChange={(e) => setFormData({ ...formData, ecNumber: e.target.value })}
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono focus:ring-2 focus:ring-[#1557B0] focus:outline-hidden"
                   />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Phone</label>
+                  <input
+                    type="tel"
+                    placeholder="+263 77 ..."
+                    value={formData.phone}
+                    onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:ring-2 focus:ring-[#1557B0] focus:outline-hidden"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    {editingTeacher ? 'New Portal Password (optional)' : 'Initial Portal Password (optional)'}
+                  </label>
+                  <div className="relative">
+                    <input
+                      type={showPortalPassword ? 'text' : 'password'}
+                      autoComplete="new-password"
+                      placeholder={
+                        editingTeacher
+                          ? 'Leave blank to keep current password'
+                          : 'Leave blank to require email setup'
+                      }
+                      value={formData.password}
+                      onChange={(e) => setFormData({ ...formData, password: e.target.value })}
+                      className="w-full pl-3 pr-9 py-2 rounded-xl border border-slate-200 focus:ring-2 focus:ring-[#1557B0] focus:outline-hidden"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPortalPassword(!showPortalPassword)}
+                      className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-700 cursor-pointer"
+                      aria-label={showPortalPassword ? 'Hide password' : 'Show password'}
+                    >
+                      {showPortalPassword ? (
+                        <EyeOff className="w-4 h-4" />
+                      ) : (
+                        <Eye className="w-4 h-4" />
+                      )}
+                    </button>
+                  </div>
                 </div>
               </div>
 

@@ -31,6 +31,7 @@ export interface Teacher {
   title: string; // e.g. Mr. Gunda
   email: string;
   password?: string;
+  requiresPasswordReset?: boolean;
   ecNumber: string; // e.g. EC88421
   assignedClassIds: string[];
   assignedSubjectIds: string[];
@@ -134,6 +135,35 @@ export interface GradeBoundary {
   category: 'Excellent' | 'Good' | 'Fair' | 'Needs Improvement';
 }
 
+export type SmsStatus = 'Sent' | 'Queued' | 'Sandbox' | 'Failed';
+export type SmsCategory = 'results' | 'announcement' | 'fee_reminder' | 'custom';
+
+export interface SmsLog {
+  id: string;
+  recipientPhone: string;
+  recipientName: string;
+  studentId?: string;
+  studentName?: string;
+  classId?: string;
+  className?: string;
+  message: string;
+  category: SmsCategory;
+  provider: string;
+  mode: 'live' | 'sandbox';
+  status: SmsStatus;
+  providerMessageId?: string;
+  errorMessage?: string;
+  sentBy: string;
+  sentByRole: 'admin' | 'teacher';
+  createdAt: string;
+}
+
+export interface SmsSettings {
+  senderLabel: string;
+  includeSchoolSignature: boolean;
+  autoIncludePortalReminder: boolean;
+}
+
 export interface SchoolSettings {
   schoolName: string;
   motto: string;
@@ -144,4 +174,5 @@ export interface SchoolSettings {
   email: string;
   gradeBoundaries: GradeBoundary[];
   firebaseConfigured?: boolean;
+  smsSettings?: SmsSettings;
 }

@@ -49,6 +49,29 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    // SMS Gateway Dispatch Logs collection
+    function isValidSmsLog(data) {
+      return data.keys().hasAll(['id', 'recipientPhone', 'recipientName', 'message', 'category', 'provider', 'mode', 'status', 'sentBy', 'sentByRole', 'createdAt'])
+        && data.id is string && isValidId(data.id)
+        && data.recipientPhone is string && data.recipientPhone.size() > 0 && data.recipientPhone.size() <= 30
+        && data.recipientName is string && data.recipientName.size() > 0 && data.recipientName.size() <= 120
+        && data.message is string && data.message.size() > 0 && data.message.size() <= 700
+        && data.category in ['results', 'announcement', 'fee_reminder', 'custom']
+        && data.provider is string && data.provider.size() <= 40
+        && data.mode in ['live', 'sandbox']
+        && data.status in ['Sent', 'Queued', 'Sandbox', 'Failed']
+        && data.sentBy is string && data.sentBy.size() <= 100
+        && data.sentByRole in ['admin', 'teacher']
+        && data.createdAt is string && data.createdAt.size() <= 50;
+    }
+
+    match /smsLogs/{logId} {
+      allow get: if isValidId(logId);
+      allow list: if true;
+      allow create: if isValidId(logId) && isValidSmsLog(request.resource.data);
+      allow update, delete: if false;
+    }
+
     // Institutional Settings
     match /settings/{settingId} {
       allow read, write: if true;

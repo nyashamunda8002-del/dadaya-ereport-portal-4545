@@ -14,6 +14,10 @@ import {
 import { getAuth, Auth } from 'firebase/auth';
 import firebaseConfig from '../../firebase-applet-config.json';
 
+const FIRESTORE_DATABASE_ID =
+  (firebaseConfig as { firestoreDatabaseId?: string }).firestoreDatabaseId ||
+  'ai-studio-dadayahighschool-fc9a791d-1c21-4ba8-8ebb-e831db4a52bb';
+
 export enum OperationType {
   CREATE = 'create',
   UPDATE = 'update',
@@ -82,10 +86,10 @@ try {
       }),
       experimentalAutoDetectLongPolling: true,
     },
-    firebaseConfig.firestoreDatabaseId
+    FIRESTORE_DATABASE_ID
   );
 } catch {
-  firestoreDb = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+  firestoreDb = getFirestore(app, FIRESTORE_DATABASE_ID);
 }
 export const db: Firestore = firestoreDb;
 
@@ -100,7 +104,7 @@ export async function testConnection(): Promise<boolean> {
       setTimeout(() => reject(new Error('probe-timeout')), 3000)
     );
     await Promise.race([probePromise, timeoutPromise]);
-    console.log('Firestore connected successfully to database:', firebaseConfig.firestoreDatabaseId);
+    console.log('Firestore connected successfully to database:', FIRESTORE_DATABASE_ID);
     return true;
   } catch {
     // If backend connection is delayed, Firestore operates seamlessly via persistent offline cache
@@ -115,7 +119,7 @@ export const getFirebaseStatus = () => {
   return {
     isConfigured: true,
     projectId: firebaseConfig.projectId,
-    databaseId: firebaseConfig.firestoreDatabaseId,
+    databaseId: FIRESTORE_DATABASE_ID,
   };
 };
 
@@ -125,7 +129,7 @@ export function initFirebase(customConfig?: { apiKey?: string; projectId?: strin
   }
   return {
     success: true,
-    message: `Connected to Cloud Firestore (${firebaseConfig.firestoreDatabaseId}) in project ${firebaseConfig.projectId}.`,
+    message: `Connected to Cloud Firestore (${FIRESTORE_DATABASE_ID}) in project ${firebaseConfig.projectId}.`,
   };
 }
 

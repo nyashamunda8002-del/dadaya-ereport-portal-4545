@@ -14,7 +14,11 @@ import {
   WifiOff,
   RefreshCw,
   HardDrive,
+  Download,
+  Upload,
+  MessageSquare,
 } from 'lucide-react';
+import smsService, { SmsGatewayStatus } from '../../services/smsService';
 
 export const AdminSettingsView: React.FC = () => {
   const [settings, setSettings] = useState<SchoolSettings>(dataService.getSettings());
@@ -24,9 +28,13 @@ export const AdminSettingsView: React.FC = () => {
   const [pendingSyncCount, setPendingSyncCount] = useState<number>(() => dataService.getPendingSyncCount());
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
   const [isResetModalOpen, setIsResetModalOpen] = useState<boolean>(false);
+  const [resetConfirmText, setResetConfirmText] = useState<string>('');
+  const [smsStatus, setSmsStatus] = useState<SmsGatewayStatus | null>(null);
+  const backupInputRef = useRef<HTMLInputElement | null>(null);
   const hasUnsavedEditsRef = useRef(false);
 
   useEffect(() => {
+    smsService.getSmsGatewayStatus().then(setSmsStatus);
     return dataService.subscribe(() => {
       setIsOnline(dataService.getIsOnline());
       setPendingSyncCount(dataService.getPendingSyncCount());
@@ -83,15 +91,53 @@ export const AdminSettingsView: React.FC = () => {
   };
 
   const handleResetDemo = () => {
+    setResetConfirmText('');
     setIsResetModalOpen(true);
   };
 
   const confirmResetDemo = async () => {
+    if (resetConfirmText.trim().toUpperCase() !== 'RESET') return;
     await dataService.resetToDemoData();
     setSettings(dataService.getSettings());
+    setResetConfirmText('');
     setIsResetModalOpen(false);
-    setNotification('All learner data and baseline dataset reset cleanly.');
-    setTimeout(() => setNotification(null), 3000);
+    setNotification('Institutional baseline restored while preserving all entered marks.');
+    setTimeout(() => setNotification(null), 4000);
+  };
+
+  const handleExportBackup = () => {
+    const json = dataService.exportFullBackup();
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    const dateTag = new Date().toISOString().slice(0, 10);
+    link.href = url;
+    link.download = `dadaya-portal-backup-${dateTag}.json`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    setNotification('Full database backup (.json) downloaded safely.');
+    setTimeout(() => setNotification(null), 4000);
+  };
+
+  const handleBackupFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const result = dataService.importBackupMerge(text, 'Administrator');
+      if (result.success) {
+        setSettings(dataService.getSettings());
+        setNotification(result.summary || 'Backup merged safely with zero data removed.');
+      } else {
+        setNotification(result.error || 'Could not restore backup file.');
+      }
+    } catch {
+      setNotification('Unable to read the selected backup file.');
+    }
+    setTimeout(() => setNotification(null), 6000);
   };
 
   return (
@@ -184,6 +230,62 @@ export const AdminSettingsView: React.FC = () => {
                 onChange={(e) => setSettings({ ...settings, currentAcademicYear: e.target.value })}
                 className="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono focus:ring-2 focus:ring-[#1557B0] focus:outline-hidden"
               />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                SMS Sender Label (Prefix)
+              </label>
+              <input
+                type="text"
+                maxLength={32}
+                value={settings.smsSettings?.senderLabel ?? 'Dadaya High'}
+                onChange={(e) => {
+                  hasUnsavedEditsRef.current = true;
+                  setSettings({
+                    ...settings,
+                    smsSettings: {
+                      senderLabel: e.target.value,
+                      includeSchoolSignature: settings.smsSettings?.includeSchoolSignature ?? true,
+                      autoIncludePortalReminder:
+                        settings.smsSettings?.autoIncludePortalReminder ?? true,
+                    },
+                  });
+                }}
+                placeholder="Dadaya High"
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:ring-2 focus:ring-[#1557B0] focus:outline-hidden"
+              />
+            </div>
+          </div>
+
+          <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <label className="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={settings.smsSettings?.autoIncludePortalReminder ?? true}
+                onChange={(e) => {
+                  hasUnsavedEditsRef.current = true;
+                  setSettings({
+                    ...settings,
+                    smsSettings: {
+                      senderLabel: settings.smsSettings?.senderLabel ?? 'Dadaya High',
+                      includeSchoolSignature: settings.smsSettings?.includeSchoolSignature ?? true,
+                      autoIncludePortalReminder: e.target.checked,
+                    },
+                  });
+                }}
+                className="rounded border-slate-300 text-[#1557B0] focus:ring-[#1557B0]"
+              />
+              <span>Append E-Report Portal link reminder in result SMS messages</span>
+            </label>
+
+            <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200">
+              <MessageSquare className="w-3.5 h-3.5 text-[#1557B0]" />
+              <span className="font-semibold text-slate-700">
+                SMS Gateway:{' '}
+                <span className="font-mono uppercase">{smsStatus?.provider || 'checking'}</span> (
+                {smsStatus?.mode === 'live' ? 'Live' : 'Sandbox Preview'})
+              </span>
             </div>
           </div>
         </div>
@@ -392,6 +494,43 @@ export const AdminSettingsView: React.FC = () => {
             <span>{isSyncing ? 'Synchronizing Records...' : 'Synchronize Queued Records Now'}</span>
           </button>
         </div>
+
+        <div className="bg-blue-50/60 rounded-xl p-4 border border-blue-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="text-xs font-bold text-[#082B63]">
+              Portable Database Backup & Safe Merge Restore
+            </div>
+            <div className="text-[11px] text-slate-600 leading-relaxed">
+              Download a full snapshot of all learners, marks, classes, teachers, subjects, and settings. Restoring merges missing records without deleting any existing data.
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleExportBackup}
+              className="px-3.5 py-2 bg-white hover:bg-slate-50 text-[#082B63] border border-slate-200 rounded-xl font-bold text-xs shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5 text-[#1557B0]" />
+              <span>Download Full Backup (.json)</span>
+            </button>
+            <input
+              ref={backupInputRef}
+              type="file"
+              accept=".json,application/json"
+              onChange={handleBackupFileSelected}
+              className="hidden"
+            />
+            <button
+              type="button"
+              onClick={() => backupInputRef.current?.click()}
+              className="px-3.5 py-2 bg-[#1557B0] hover:bg-[#082B63] text-white rounded-xl font-bold text-xs shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              <span>Restore / Merge Backup (.json)</span>
+            </button>
+          </div>
+        </div>
       </div>
 
       {/* Reset Confirmation Modal */}
@@ -400,20 +539,36 @@ export const AdminSettingsView: React.FC = () => {
           <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-slate-200 space-y-4">
             <h3 className="text-lg font-extrabold text-[#082B63]">Reset Institutional Dataset?</h3>
             <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-              This will restore classes, subjects, and settings to the official Dadaya High School baseline and clear entered students and marks.
+              This will restore the official Lower 6 learner register, classes, subjects, and settings to the baseline. Entered marks are safely preserved, though custom-added learners will be replaced — downloading a JSON backup first is recommended.
             </p>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Type <span className="font-mono font-bold text-rose-700">RESET</span> to confirm
+              </label>
+              <input
+                type="text"
+                value={resetConfirmText}
+                onChange={(e) => setResetConfirmText(e.target.value)}
+                placeholder="RESET"
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono text-xs uppercase focus:ring-2 focus:ring-rose-500 focus:outline-hidden"
+              />
+            </div>
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
-                onClick={() => setIsResetModalOpen(false)}
+                onClick={() => {
+                  setResetConfirmText('');
+                  setIsResetModalOpen(false);
+                }}
                 className="px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="button"
+                disabled={resetConfirmText.trim().toUpperCase() !== 'RESET'}
                 onClick={confirmResetDemo}
-                className="px-4 py-2 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-xl cursor-pointer"
+                className="px-4 py-2 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 disabled:opacity-40 disabled:cursor-not-allowed rounded-xl cursor-pointer"
               >
                 Confirm Reset
               </button>

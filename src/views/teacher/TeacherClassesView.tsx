@@ -112,7 +112,7 @@ export const TeacherClassesView: React.FC<TeacherClassesViewProps> = ({
     formLevel: 'Form 2' as SchoolClass['formLevel'],
     stream: 'Green',
     name: 'Form 2 Green',
-    academicYear: settings.currentAcademicYear || '2025/2026',
+    academicYear: settings.currentAcademicYear || '2026',
   });
 
   const pageSize = 6;
@@ -191,7 +191,7 @@ export const TeacherClassesView: React.FC<TeacherClassesViewProps> = ({
         formLevel: 'Form 3',
         stream: 'Gold',
         name: 'Form 3 Gold',
-        academicYear: settings.currentAcademicYear || '2025/2026',
+        academicYear: settings.currentAcademicYear || '2026',
       });
 
       setTimeout(() => setNotification(null), 4000);

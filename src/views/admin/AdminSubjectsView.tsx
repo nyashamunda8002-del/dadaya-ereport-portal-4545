@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import dataService from '../../services/dataService';
 import { Subject } from '../../types';
 import { BookOpen, Plus, Edit2, X } from 'lucide-react';
@@ -7,6 +7,12 @@ export const AdminSubjectsView: React.FC = () => {
   const [subjects, setSubjects] = useState<Subject[]>(dataService.getSubjects());
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingSubject, setEditingSubject] = useState<Subject | null>(null);
+
+  useEffect(() => {
+    return dataService.subscribe(() => {
+      setSubjects(dataService.getSubjects());
+    });
+  }, []);
 
   const [formData, setFormData] = useState({
     code: '',

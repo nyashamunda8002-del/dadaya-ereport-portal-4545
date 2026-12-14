@@ -317,6 +317,17 @@ export const FeedMarksView: React.FC<FeedMarksViewProps> = ({
       setLastSavedTime(
         new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
       );
+      const persisted = dataService
+        .getMarks({
+          classId: targetClassId,
+          subjectId: targetSubjectId,
+          term: targetTerm,
+          academicYear: settings.currentAcademicYear,
+          studentId,
+        })
+        .find((m) => m.studentId.trim().toUpperCase() === studentId.trim().toUpperCase());
+      const resolvedStatus: MarkStatus = persisted?.status || 'Saved';
+
       if (
         targetClassId === selectedClassId &&
         targetSubjectId === selectedSubjectId &&
@@ -326,7 +337,7 @@ export const FeedMarksView: React.FC<FeedMarksViewProps> = ({
           ...prev,
           [studentId]: {
             ...prev[studentId],
-            status: 'Saved',
+            status: resolvedStatus,
           },
         }));
       }
@@ -480,11 +491,22 @@ export const FeedMarksView: React.FC<FeedMarksViewProps> = ({
     setIsSubmitting(false);
 
     if (result.success) {
+      const persistedList = dataService.getMarks({
+        classId: selectedClassId,
+        subjectId: selectedSubjectId,
+        term: selectedTerm,
+        academicYear: settings.currentAcademicYear,
+      });
+      const persistedByStudent = new Map(
+        persistedList.map((m) => [m.studentId.trim().toUpperCase(), m.status])
+      );
+
       setMarksDraft((prev) => {
         const updated = { ...prev };
         itemsToSave.forEach((saved) => {
           if (updated[saved.studentId]) {
-            updated[saved.studentId].status = targetStatus;
+            updated[saved.studentId].status =
+              persistedByStudent.get(saved.studentId.trim().toUpperCase()) || targetStatus;
           }
         });
         return updated;
@@ -769,7 +791,7 @@ export const FeedMarksView: React.FC<FeedMarksViewProps> = ({
                             : 'bg-slate-400'
                         }`}
                       />
-                      {draft.status}
+                      {draft.status === 'Approved' ? 'Ready & Verified' : draft.status}
                     </span>
                   </div>
 
@@ -882,7 +904,7 @@ export const FeedMarksView: React.FC<FeedMarksViewProps> = ({
                                 : 'bg-slate-300'
                             }`}
                           />
-                          {draft.status}
+                          {draft.status === 'Approved' ? 'Ready & Verified' : draft.status}
                         </span>
                       </td>
                       <td className="py-2.5 px-3 text-center">
