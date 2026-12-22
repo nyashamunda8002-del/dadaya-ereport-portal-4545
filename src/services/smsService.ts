@@ -300,12 +300,16 @@ export async function sendSmsBatch(
     }
 
     if (!resp.ok || !Array.isArray(data?.results)) {
+      const fallbackError =
+        resp.status === 404
+          ? 'SMS backend endpoint (/api/sms/send) was not found (HTTP 404). This usually means the app is open on a static-only host or an older published build without the Node/Express server running. Open the app with its server backend (server.ts) or use "Open Phone SMS App".'
+          : `SMS dispatch failed (HTTP ${resp.status}).`;
       return {
         success: false,
         sentCount: 0,
         duplicateCount: clientSkippedDuplicates,
         failedCount: filteredRecipients.length,
-        error: data?.error || `SMS dispatch failed (HTTP ${resp.status}).`,
+        error: data?.error || fallbackError,
         results: [],
       };
     }

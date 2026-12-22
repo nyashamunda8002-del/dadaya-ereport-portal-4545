@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dadaya-web-offline-v1';
+const CACHE_NAME = 'dadaya-web-offline-v2';
 const APP_SHELL_URLS = [
   '/',
   '/index.html',
@@ -35,6 +35,7 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith('/api/')) return;
 
   // Navigation requests: network first, fallback to cached index.html when offline
   if (request.mode === 'navigate') {
