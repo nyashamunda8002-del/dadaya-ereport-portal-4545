@@ -56,12 +56,12 @@ service cloud.firestore {
         && data.recipientPhone is string && data.recipientPhone.size() > 0 && data.recipientPhone.size() <= 30
         && data.recipientName is string && data.recipientName.size() > 0 && data.recipientName.size() <= 120
         && data.message is string && data.message.size() > 0 && data.message.size() <= 700
-        && data.category in ['results', 'announcement', 'fee_reminder', 'custom']
+        && data.category in ['results', 'announcement', 'fee_reminder', 'custom', 'otp']
         && data.provider is string && data.provider.size() <= 40
         && data.mode in ['live', 'sandbox']
         && data.status in ['Sent', 'Queued', 'Sandbox', 'Failed']
         && data.sentBy is string && data.sentBy.size() <= 100
-        && data.sentByRole in ['admin', 'teacher']
+        && data.sentByRole in ['admin', 'teacher', 'system']
         && data.createdAt is string && data.createdAt.size() <= 50;
     }
 

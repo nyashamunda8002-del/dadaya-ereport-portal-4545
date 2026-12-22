@@ -52,8 +52,12 @@ export const SmsGatewayView: React.FC = () => {
   const [savingPhoneId, setSavingPhoneId] = useState<string | null>(null);
 
   // Custom Broadcast SMS state
-  const [broadcastTarget, setBroadcastTarget] = useState<'class' | 'teachers' | 'manual'>('class');
+  const [broadcastTarget, setBroadcastTarget] = useState<
+    'class' | 'teachers' | 'students' | 'manual'
+  >('class');
   const [broadcastClassId, setBroadcastClassId] = useState<string>('all');
+  const [broadcastTeacherId, setBroadcastTeacherId] = useState<string>('all');
+  const [broadcastStudentId, setBroadcastStudentId] = useState<string>('all');
   const [broadcastCategory, setBroadcastCategory] = useState<SmsCategory>('announcement');
   const [manualPhonesText, setManualPhonesText] = useState('');
   const [broadcastMessage, setBroadcastMessage] = useState(
@@ -255,12 +259,19 @@ export const SmsGatewayView: React.FC = () => {
     }
 
     if (res.success) {
+      const dupNote =
+        res.duplicateCount && res.duplicateCount > 0
+          ? ` • ${res.duplicateCount} duplicate(s) prevented`
+          : '';
+      const senderLabel = res.senderId || gatewayStatus?.senderId || 'InboxIQ';
       setDispatchNotice({
         type: 'success',
         text:
-          res.mode === 'sandbox'
-            ? `Processed ${res.sentCount} SMS message(s) in Sandbox Preview mode (${res.failedCount} failed). Configure provider Secrets on the server for live mobile delivery.`
-            : `Delivered/queued ${res.sentCount} SMS message(s) via ${res.provider} (${res.failedCount} failed).`,
+          res.sentCount === 0 && (res.duplicateCount || 0) > 0
+            ? `Prevented ${res.duplicateCount} duplicate SMS message(s) — identical notification was already sent recently.`
+            : res.mode === 'sandbox'
+            ? `Processed ${res.sentCount} SMS message(s) via InboxIQ (Sender: ${senderLabel}) in Sandbox Preview (${res.failedCount} failed${dupNote}). Configure server-side InboxIQ Basic Auth credentials for live mobile delivery.`
+            : `Sent/queued ${res.sentCount} SMS message(s) via ${res.provider} (Sender: ${senderLabel}, ${res.failedCount} failed${dupNote}).`,
       });
     } else {
       setDispatchNotice({
@@ -351,6 +362,40 @@ export const SmsGatewayView: React.FC = () => {
           to: check.normalized,
           message: msg.slice(0, 640),
           recipientName: s.guardianName || `${s.name} ${s.surname} Guardian`,
+          recipientRole: 'parent',
+          studentId: s.id,
+          studentName: `${s.name} ${s.surname}`,
+          classId: s.classId,
+          className: s.className,
+        });
+      }
+    } else if (broadcastTarget === 'students') {
+      const students = dataService
+        .getStudents({ status: 'Active' })
+        .filter(
+          (s) =>
+            (broadcastClassId === 'all' || s.classId === broadcastClassId) &&
+            (broadcastStudentId === 'all' || s.id === broadcastStudentId)
+        );
+
+      for (const s of students) {
+        const rawPhone = s.phone || s.guardianPhone || '';
+        const check = smsService.normalizeZimbabwePhone(rawPhone);
+        if (!check.valid) continue;
+        const summary = dataService.getStudentPerformanceSummary(s.id, selectedTerm, selectedYear);
+        const gradeInfo = dataService.calculateGrade(summary.average);
+        const msg = template
+          .replace(/\{studentName\}/g, `${s.name} ${s.surname}`)
+          .replace(/\{studentId\}/g, s.id)
+          .replace(/\{className\}/g, s.className)
+          .replace(/\{average\}/g, `${summary.average}%`)
+          .replace(/\{grade\}/g, gradeInfo.grade);
+
+        targets.push({
+          to: check.normalized,
+          message: msg.slice(0, 640),
+          recipientName: `${s.name} ${s.surname}`,
+          recipientRole: 'student',
           studentId: s.id,
           studentName: `${s.name} ${s.surname}`,
           classId: s.classId,
@@ -358,7 +403,13 @@ export const SmsGatewayView: React.FC = () => {
         });
       }
     } else if (broadcastTarget === 'teachers') {
-      const teachers = dataService.getTeachers().filter((t) => t.status === 'Active');
+      const teachers = dataService
+        .getTeachers()
+        .filter(
+          (t) =>
+            t.status === 'Active' &&
+            (broadcastTeacherId === 'all' || t.id === broadcastTeacherId)
+        );
       for (const t of teachers) {
         const check = smsService.normalizeZimbabwePhone(t.phone || '');
         if (!check.valid) continue;
@@ -373,6 +424,7 @@ export const SmsGatewayView: React.FC = () => {
           to: check.normalized,
           message: msg.slice(0, 640),
           recipientName: t.title,
+          recipientRole: 'teacher',
         });
       }
     } else {
@@ -387,6 +439,7 @@ export const SmsGatewayView: React.FC = () => {
             to: check.normalized,
             message: template.slice(0, 640),
             recipientName: check.normalized,
+            recipientRole: 'manual',
           });
         }
       }
@@ -557,7 +610,7 @@ export const SmsGatewayView: React.FC = () => {
               <div className="text-[11px] text-slate-500">
                 {gatewayStatus?.mode === 'live'
                   ? `Live • ${gatewayStatus.senderId}`
-                  : `Sandbox • ${gatewayStatus?.senderId || 'DADAYA'}`}
+                  : `Sandbox • ${gatewayStatus?.senderId || 'InboxIQ'}`}
               </div>
             </div>
           </div>
@@ -578,22 +631,22 @@ export const SmsGatewayView: React.FC = () => {
         </div>
       </div>
 
-      {/* Live vs Sandbox Information Strip */}
+      {/* Live vs Sandbox / Auth Requirements Information Strip */}
       {activeTab !== 'gmail' && gatewayStatus && gatewayStatus.mode === 'sandbox' && (
         <div className="bg-amber-50/90 border border-amber-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-amber-950">
           <div className="space-y-1">
             <div className="font-bold flex items-center gap-1.5">
               <ShieldCheck className="w-4 h-4 text-amber-700" />
-              <span>SMS Gateway Running in Sandbox Preview Mode</span>
+              <span>
+                InboxIQ SMS Gateway ({gatewayStatus.senderId || 'InboxIQ'}) — Awaiting Server Auth Credentials
+              </span>
             </div>
             <p className="text-amber-900/90 leading-relaxed">
-              Messages are validated, formatted for Zimbabwe E.164 (<span className="font-mono">+263</span>), and logged to Firestore without sending real carrier SMS. To enable live carrier delivery, configure server environment secrets for{' '}
-              <span className="font-semibold">Africa&apos;s Talking</span> (
-              <span className="font-mono">AFRICASTALKING_USERNAME</span>,{' '}
-              <span className="font-mono">AFRICASTALKING_API_KEY</span>),{' '}
-              <span className="font-semibold">Twilio</span>,{' '}
-              <span className="font-semibold">BulkSMS</span>, or{' '}
-              <span className="font-semibold">SMS_GATEWAY_URL</span>.
+              Connected to endpoint{' '}
+              <span className="font-mono font-semibold">
+                {gatewayStatus.endpoint || 'https://api.inboxiq.co.zw/api/v1/send-sms'}
+              </span>
+              . Numbers are strictly validated for Zimbabwean mobile networks (<span className="font-mono">+263 71/73/77/78</span>), deduplicated, and logged to Firestore. Per official InboxIQ API documentation, live delivery requires both the application <span className="font-mono">key</span> header (<span className="font-mono">INBOXIQ_APPLICATION_ID</span>) and HTTP Basic <span className="font-mono">Authorization</span> (<span className="font-mono">INBOXIQ_BASIC_AUTH</span>) configured as server-side secrets.
             </p>
           </div>
         </div>
@@ -692,7 +745,7 @@ export const SmsGatewayView: React.FC = () => {
           }`}
         >
           <Clock className="w-3.5 h-3.5" />
-          <span>Dispatch Logs ({dataService.getSmsLogs(150).length})</span>
+          <span>SMS History ({dataService.getSmsLogs(150).length})</span>
         </button>
       </div>
 
@@ -967,12 +1020,17 @@ export const SmsGatewayView: React.FC = () => {
               <label className="block text-xs font-bold text-slate-700 mb-1">Recipient Group</label>
               <select
                 value={broadcastTarget}
-                onChange={(e) => setBroadcastTarget(e.target.value as 'class' | 'teachers' | 'manual')}
+                onChange={(e) =>
+                  setBroadcastTarget(
+                    e.target.value as 'class' | 'teachers' | 'students' | 'manual'
+                  )
+                }
                 className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm font-semibold focus:ring-2 focus:ring-[#1557B0] focus:outline-hidden"
               >
-                <option value="class">Parents / Guardians by Class</option>
-                <option value="teachers">Teaching Staff (Faculty)</option>
-                <option value="manual">Manual Mobile Numbers</option>
+                <option value="class">Parents / Guardians (Bulk or Class)</option>
+                <option value="students">Students (Individual, Class, or All)</option>
+                <option value="teachers">Teachers (Individual or All Faculty)</option>
+                <option value="manual">Manual / Individual Mobile Number(s)</option>
               </select>
             </div>
 
@@ -991,20 +1049,74 @@ export const SmsGatewayView: React.FC = () => {
             </div>
           </div>
 
-          {broadcastTarget === 'class' && (
+          {(broadcastTarget === 'class' || broadcastTarget === 'students') && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Target Class Stream</label>
+                <select
+                  value={broadcastClassId}
+                  onChange={(e) => {
+                    setBroadcastClassId(e.target.value);
+                    setBroadcastStudentId('all');
+                  }}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm font-semibold focus:ring-2 focus:ring-[#1557B0] focus:outline-hidden"
+                >
+                  <option value="all">
+                    {broadcastTarget === 'students'
+                      ? 'All Enrolled Students'
+                      : 'All Enrolled Students with Guardian Phone'}
+                  </option>
+                  {classes.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {broadcastTarget === 'students' && (
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Specific Student (optional)
+                  </label>
+                  <select
+                    value={broadcastStudentId}
+                    onChange={(e) => setBroadcastStudentId(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm font-semibold focus:ring-2 focus:ring-[#1557B0] focus:outline-hidden"
+                  >
+                    <option value="all">All students in selected class</option>
+                    {allEnrolledStudents
+                      .filter((s) => broadcastClassId === 'all' || s.classId === broadcastClassId)
+                      .map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name} {s.surname} ({s.id})
+                        </option>
+                      ))}
+                  </select>
+                </div>
+              )}
+            </div>
+          )}
+
+          {broadcastTarget === 'teachers' && (
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Target Class Stream</label>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Target Teacher(s)
+              </label>
               <select
-                value={broadcastClassId}
-                onChange={(e) => setBroadcastClassId(e.target.value)}
+                value={broadcastTeacherId}
+                onChange={(e) => setBroadcastTeacherId(e.target.value)}
                 className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm font-semibold focus:ring-2 focus:ring-[#1557B0] focus:outline-hidden"
               >
-                <option value="all">All Enrolled Students with Guardian Phone</option>
-                {classes.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
+                <option value="all">All Active Teachers with Mobile Number</option>
+                {dataService
+                  .getTeachers()
+                  .filter((t) => t.status === 'Active')
+                  .map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.title} ({t.phone || 'No mobile saved'})
+                    </option>
+                  ))}
               </select>
             </div>
           )}
@@ -1012,15 +1124,40 @@ export const SmsGatewayView: React.FC = () => {
           {broadcastTarget === 'manual' && (
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">
-                Recipient Mobile Numbers (comma or newline separated)
+                Recipient Zimbabwean Mobile Number(s) (comma or newline separated)
               </label>
               <textarea
                 rows={3}
                 value={manualPhonesText}
                 onChange={(e) => setManualPhonesText(e.target.value)}
-                placeholder={'0771234567\n+263782345678'}
+                placeholder={'+263771234567\n0782345678\n0713456789'}
                 className="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono text-xs focus:ring-2 focus:ring-[#1557B0] focus:outline-hidden"
               />
+              {manualPhonesText.trim() && (() => {
+                const parts = manualPhonesText
+                  .split(/[\n,;]+/)
+                  .map((n) => n.trim())
+                  .filter(Boolean);
+                const checked = parts.map((p) => ({ raw: p, ...smsService.normalizeZimbabwePhone(p) }));
+                const validCount = checked.filter((c) => c.valid).length;
+                const invalidCount = checked.length - validCount;
+                const networks = Array.from(
+                  new Set(checked.map((c) => c.network).filter(Boolean))
+                );
+                return (
+                  <div className="mt-1.5 text-[11px] flex flex-wrap items-center gap-2">
+                    <span className="text-emerald-700 font-semibold">
+                      {validCount} valid +263 mobile{validCount === 1 ? '' : 's'}
+                      {networks.length > 0 ? ` (${networks.join(', ')})` : ''}
+                    </span>
+                    {invalidCount > 0 && (
+                      <span className="text-rose-600 font-semibold">
+                        • {invalidCount} invalid (use +2637X or 07X)
+                      </span>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
           )}
 
@@ -1311,6 +1448,11 @@ export const SmsGatewayView: React.FC = () => {
                         <td className="py-3 px-4">
                           <div className="font-bold text-slate-900">{log.recipientName}</div>
                           <div className="font-mono text-[11px] text-[#1557B0]">{log.recipientPhone}</div>
+                          {log.recipientRole && (
+                            <div className="text-[10px] capitalize font-semibold text-slate-500">
+                              {log.recipientRole}
+                            </div>
+                          )}
                         </td>
                         <td className="py-3 px-4">
                           {log.studentName ? (
@@ -1326,10 +1468,10 @@ export const SmsGatewayView: React.FC = () => {
                         </td>
                         <td className="py-3 px-4">
                           <div className="capitalize font-semibold text-slate-700">
-                            {log.category.replace('_', ' ')}
+                            {log.category === 'otp' ? 'Password Reset OTP' : log.category.replace('_', ' ')}
                           </div>
                           <div className="text-[10px] font-mono text-slate-500 uppercase">
-                            {log.provider} • {log.sentBy}
+                            {log.provider} • {log.senderId || 'InboxIQ'} • {log.sentBy}
                           </div>
                         </td>
                         <td className="py-3 px-4">

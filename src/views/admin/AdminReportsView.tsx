@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import dataService from '../../services/dataService';
+import smsService from '../../services/smsService';
 import {
   BarChart3,
   Download,
@@ -216,9 +217,63 @@ export const AdminReportsView: React.FC<{ onOpenReportCard: (id: string, term?: 
     document.body.removeChild(link);
   };
 
-  const handleBulkGenerateAll = () => {
-    setBulkNotice(`Successfully compiled and published ${candidatesData.length} academic report cards across all school streams.`);
-    setTimeout(() => setBulkNotice(null), 4000);
+  const handleBulkGenerateAll = async () => {
+    const autoNotifyEnabled = dataService.getSettings().smsSettings?.autoNotifyOnPublish !== false;
+    setBulkNotice(
+      `Successfully compiled and published ${candidatesData.length} academic report cards across all school streams.`
+    );
+
+    if (autoNotifyEnabled && candidatesData.length > 0) {
+      const targets = candidatesData
+        .map((c) => {
+          const rawPhone = c.student.guardianPhone || c.student.phone || '';
+          const check = smsService.normalizeZimbabwePhone(rawPhone);
+          if (!check.valid) return null;
+          return {
+            to: check.normalized,
+            message: dataService.buildStudentResultSmsText(
+              c.student.id,
+              selectedTerm,
+              selectedAcademicYear
+            ),
+            recipientName:
+              c.student.guardianName || `${c.student.name} ${c.student.surname} Guardian`,
+            recipientRole: 'parent' as const,
+            studentId: c.student.id,
+            studentName: `${c.student.name} ${c.student.surname}`,
+            classId: c.student.classId,
+            className: c.student.className,
+            dedupeKey: `report-published-${c.student.id}-${selectedTerm.replace(/\s+/g, '')}-${selectedAcademicYear}`,
+          };
+        })
+        .filter((t): t is NonNullable<typeof t> => t !== null);
+
+      if (targets.length > 0) {
+        const res = await smsService.sendSmsBatch(targets, {
+          category: 'results',
+          sentBy: 'School Administrator',
+          sentByRole: 'admin',
+        });
+        if (res.requiresReauth) {
+          setBulkNotice(
+            `Published ${candidatesData.length} report cards. Open SMS Gateway to verify your staff password before auto-dispatching ${targets.length} InboxIQ SMS notification(s).`
+          );
+        } else {
+          const dupNote =
+            res.duplicateCount && res.duplicateCount > 0
+              ? `, ${res.duplicateCount} duplicate(s) skipped`
+              : '';
+          const failNote = res.failedCount > 0 ? `, ${res.failedCount} failed` : '';
+          setBulkNotice(
+            `Published ${candidatesData.length} report cards. InboxIQ SMS: ${res.sentCount} ${
+              res.mode === 'live' ? 'sent' : 'logged (sandbox)'
+            }${dupNote}${failNote}.`
+          );
+        }
+      }
+    }
+
+    setTimeout(() => setBulkNotice(null), 7000);
   };
 
   const handleDownloadPDF = (studentId: string) => {

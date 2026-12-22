@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import dataService from '../../services/dataService';
+import smsService from '../../services/smsService';
 import { SchoolClass, Student } from '../../types';
 import {
   Users,
@@ -23,6 +24,7 @@ import {
   EyeOff,
   ChevronDown,
   ChevronUp,
+  Phone,
 } from 'lucide-react';
 
 interface TeacherClassesViewProps {
@@ -78,6 +80,7 @@ export const TeacherClassesView: React.FC<TeacherClassesViewProps> = ({
     id: dataService.getNextStudentIdForClass(initialResolvedClassId),
     password: '',
     gender: 'Male' as 'Male' | 'Female',
+    guardianPhone: '',
   }));
 
   useEffect(() => {
@@ -242,7 +245,7 @@ export const TeacherClassesView: React.FC<TeacherClassesViewProps> = ({
   };
 
   const handleStudentFieldChange = (
-    field: 'name' | 'surname' | 'classId' | 'id' | 'password' | 'gender',
+    field: 'name' | 'surname' | 'classId' | 'id' | 'password' | 'gender' | 'guardianPhone',
     value: string
   ) => {
     setStudentAddError(null);
@@ -294,6 +297,18 @@ export const TeacherClassesView: React.FC<TeacherClassesViewProps> = ({
     const cleanPassword =
       studentForm.password.trim() || dataService.generateStudentPassword(cleanName, cleanId);
 
+    let normalizedGuardianPhone: string | undefined;
+    if (studentForm.guardianPhone.trim()) {
+      const phoneCheck = smsService.normalizeZimbabwePhone(studentForm.guardianPhone.trim());
+      if (!phoneCheck.valid) {
+        setStudentAddError(
+          'Enter a valid Zimbabwean mobile number for SMS (e.g. 0711335609 or +263771234567), or leave it blank.'
+        );
+        return;
+      }
+      normalizedGuardianPhone = phoneCheck.normalized;
+    }
+
     const added = dataService.addStudent(
       {
         id: cleanId,
@@ -303,6 +318,7 @@ export const TeacherClassesView: React.FC<TeacherClassesViewProps> = ({
         className: targetCls ? targetCls.name : 'Lower Six Sciences',
         password: cleanPassword,
         gender: studentForm.gender,
+        guardianPhone: normalizedGuardianPhone,
         status: 'Active',
       },
       teacherName,
@@ -319,6 +335,7 @@ export const TeacherClassesView: React.FC<TeacherClassesViewProps> = ({
       id: nextId,
       password: '',
       gender: 'Male',
+      guardianPhone: '',
     });
     setStudentIdTouched(false);
     setStudentPasswordTouched(false);
@@ -754,6 +771,36 @@ export const TeacherClassesView: React.FC<TeacherClassesViewProps> = ({
                       <option value="Male">Male</option>
                       <option value="Female">Female</option>
                     </select>
+                  </div>
+
+                  <div className="sm:col-span-2 lg:col-span-3">
+                    <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1">
+                      Parent / Guardian SMS Number (Optional)
+                    </label>
+                    <div className="relative max-w-md">
+                      <Phone className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                      <input
+                        type="tel"
+                        placeholder="e.g. 0711335609 or +263771234567"
+                        value={studentForm.guardianPhone}
+                        onChange={(e) => handleStudentFieldChange('guardianPhone', e.target.value)}
+                        className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 font-mono text-xs sm:text-sm focus:ring-2 focus:ring-[#1557B0] focus:outline-hidden"
+                      />
+                    </div>
+                    {studentForm.guardianPhone.trim() && (() => {
+                      const check = smsService.normalizeZimbabwePhone(studentForm.guardianPhone.trim());
+                      return (
+                        <p
+                          className={`mt-1 text-[11px] font-mono ${
+                            check.valid ? 'text-emerald-700 font-semibold' : 'text-rose-600'
+                          }`}
+                        >
+                          {check.valid
+                            ? `Valid: ${check.normalized}${check.network ? ` (${check.network})` : ''}`
+                            : 'Use valid Zimbabwean mobile format (071/073/077/078 or +263...)'}
+                        </p>
+                      );
+                    })()}
                   </div>
                 </div>
 

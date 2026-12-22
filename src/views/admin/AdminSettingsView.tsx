@@ -259,32 +259,58 @@ export const AdminSettingsView: React.FC = () => {
           </div>
 
           <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3 text-xs">
-            <label className="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={settings.smsSettings?.autoIncludePortalReminder ?? true}
-                onChange={(e) => {
-                  hasUnsavedEditsRef.current = true;
-                  setSettings({
-                    ...settings,
-                    smsSettings: {
-                      senderLabel: settings.smsSettings?.senderLabel ?? 'Dadaya High',
-                      includeSchoolSignature: settings.smsSettings?.includeSchoolSignature ?? true,
-                      autoIncludePortalReminder: e.target.checked,
-                    },
-                  });
-                }}
-                className="rounded border-slate-300 text-[#1557B0] focus:ring-[#1557B0]"
-              />
-              <span>Append E-Report Portal link reminder in result SMS messages</span>
-            </label>
+            <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+              <label className="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={settings.smsSettings?.autoIncludePortalReminder ?? true}
+                  onChange={(e) => {
+                    hasUnsavedEditsRef.current = true;
+                    setSettings({
+                      ...settings,
+                      smsSettings: {
+                        senderLabel: settings.smsSettings?.senderLabel ?? 'InboxIQ',
+                        includeSchoolSignature: settings.smsSettings?.includeSchoolSignature ?? true,
+                        autoIncludePortalReminder: e.target.checked,
+                        autoNotifyOnPublish: settings.smsSettings?.autoNotifyOnPublish ?? true,
+                      },
+                    });
+                  }}
+                  className="rounded border-slate-300 text-[#1557B0] focus:ring-[#1557B0]"
+                />
+                <span>Append E-Report Portal link reminder in result SMS</span>
+              </label>
+
+              <label className="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={settings.smsSettings?.autoNotifyOnPublish ?? true}
+                  onChange={(e) => {
+                    hasUnsavedEditsRef.current = true;
+                    setSettings({
+                      ...settings,
+                      smsSettings: {
+                        senderLabel: settings.smsSettings?.senderLabel ?? 'InboxIQ',
+                        includeSchoolSignature: settings.smsSettings?.includeSchoolSignature ?? true,
+                        autoIncludePortalReminder:
+                          settings.smsSettings?.autoIncludePortalReminder ?? true,
+                        autoNotifyOnPublish: e.target.checked,
+                      },
+                    });
+                  }}
+                  className="rounded border-slate-300 text-[#1557B0] focus:ring-[#1557B0]"
+                />
+                <span>Auto-send InboxIQ SMS when report cards are published</span>
+              </label>
+            </div>
 
             <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200">
               <MessageSquare className="w-3.5 h-3.5 text-[#1557B0]" />
               <span className="font-semibold text-slate-700">
                 SMS Gateway:{' '}
-                <span className="font-mono uppercase">{smsStatus?.provider || 'checking'}</span> (
-                {smsStatus?.mode === 'live' ? 'Live' : 'Sandbox Preview'})
+                <span className="font-mono uppercase">{smsStatus?.provider || 'inboxiq'}</span>{' '}
+                (Sender: <span className="font-mono">{smsStatus?.senderId || 'InboxIQ'}</span> •{' '}
+                {smsStatus?.mode === 'live' ? 'Live' : 'Awaiting Auth / Sandbox'})
               </span>
             </div>
           </div>

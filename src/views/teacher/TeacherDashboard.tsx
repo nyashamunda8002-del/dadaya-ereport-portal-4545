@@ -20,7 +20,9 @@ import {
   ChevronDown,
   Award,
   UserPlus,
+  MessageSquare,
 } from 'lucide-react';
+import TeacherQuickSmsCard from '../../components/TeacherQuickSmsCard';
 
 interface TeacherDashboardProps {
   onNavigate: (tab: string, context?: { classId?: string; openAddStudent?: boolean }) => void;
@@ -150,6 +152,25 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
               <Edit3 className="w-4 h-4" />
               <span>Feed Marks</span>
             </button>
+            <button
+              type="button"
+              onClick={() => {
+                const el = document.getElementById('teacher-quick-sms');
+                if (el) {
+                  el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                  const phoneEl = document.getElementById('teacher-quick-sms-phone');
+                  if (phoneEl instanceof HTMLInputElement) {
+                    setTimeout(() => phoneEl.focus(), 250);
+                  }
+                } else {
+                  onNavigate('teacher-sms');
+                }
+              }}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 bg-white/15 hover:bg-white/25 text-white border border-white/25 rounded-xl text-xs font-bold transition-all cursor-pointer active:scale-[0.98]"
+            >
+              <MessageSquare className="w-4 h-4" />
+              <span>Send SMS</span>
+            </button>
           </div>
         </div>
       </div>
@@ -240,6 +261,9 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
           </div>
         </div>
       </div>
+
+      {/* 2B. QUICK SEND SMS CARD (add any number directly on Teacher Desktop) */}
+      <TeacherQuickSmsCard onOpenFullHub={() => onNavigate('teacher-sms')} />
 
       {/* 3. MIDDLE ROW: Class Performance Overview & Subject Performance */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">

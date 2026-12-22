@@ -11,11 +11,11 @@ export const GundaDigitalsFloatingBadge: React.FC<{ className?: string }> = ({
 
   return (
     <>
-      {/* Non-overlapping Docked Badge Trigger Button */}
+      {/* Floating Corner Badge Trigger Button */}
       <button
         type="button"
         onClick={() => setIsOpen(true)}
-        className={`no-print inline-flex items-center gap-2.5 pl-1.5 pr-3.5 py-1.5 bg-white/95 hover:bg-white text-slate-800 rounded-full shadow-sm hover:shadow-md border border-slate-200/90 transition-all duration-200 hover:scale-[1.02] active:scale-95 cursor-pointer group ${className}`}
+        className={`no-print fixed bottom-4 right-4 sm:bottom-5 sm:right-5 z-40 inline-flex items-center gap-2.5 pl-1.5 pr-3.5 py-1.5 bg-white/95 backdrop-blur-md hover:bg-white text-slate-800 rounded-full shadow-lg hover:shadow-xl border border-slate-200/90 transition-all duration-200 hover:scale-[1.03] active:scale-95 cursor-pointer group ${className}`}
         title="Nyasha Munda · Gunda Digitals"
         aria-label="Nyasha Munda · Gunda Digitals"
       >

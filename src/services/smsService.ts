@@ -1,11 +1,13 @@
 import dataService from './dataService';
-import type { SmsCategory, SmsLog } from '../types';
+import type { SmsCategory, SmsLog, SmsRecipientRole } from '../types';
 
 export interface SmsGatewayStatus {
-  provider: 'africastalking' | 'twilio' | 'bulksms' | 'custom_webhook' | 'simulation';
+  provider: 'inboxiq' | 'africastalking' | 'twilio' | 'bulksms' | 'custom_webhook' | 'simulation';
   mode: 'live' | 'sandbox';
   liveReady: boolean;
   senderId: string;
+  endpoint?: string;
+  missingRequirements?: string[];
   configuredProviders: string[];
   supportedProviders: {
     id: string;
@@ -18,10 +20,12 @@ export interface SmsRecipientInput {
   to: string;
   message: string;
   recipientName?: string;
+  recipientRole?: SmsRecipientRole;
   studentId?: string;
   studentName?: string;
   classId?: string;
   className?: string;
+  dedupeKey?: string;
 }
 
 export interface SmsDispatchResponse {
@@ -31,19 +35,48 @@ export interface SmsDispatchResponse {
   mode?: 'live' | 'sandbox';
   senderId?: string;
   sentCount: number;
+  duplicateCount?: number;
   failedCount: number;
+  missingRequirements?: string[];
   error?: string;
   results: {
     to: string;
     normalizedTo: string;
+    network?: string;
     recipientName?: string;
+    recipientRole?: SmsRecipientRole;
     studentId?: string;
+    dedupeKey?: string;
+    skippedDuplicate?: boolean;
     status: 'Sent' | 'Queued' | 'Sandbox' | 'Failed';
     provider: string;
+    senderId?: string;
     mode: 'live' | 'sandbox';
     providerMessageId?: string;
     error?: string;
   }[];
+}
+
+export interface OtpRequestResponse {
+  success: boolean;
+  provider?: string;
+  senderId?: string;
+  mode?: 'live' | 'sandbox';
+  status?: 'Sent' | 'Queued' | 'Sandbox' | 'Failed';
+  maskedPhone?: string;
+  network?: string;
+  missingRequirements?: string[];
+  message?: string;
+  error?: string;
+}
+
+export interface OtpVerifyResponse {
+  success: boolean;
+  role?: 'teacher' | 'student';
+  accountId?: string;
+  email?: string;
+  message?: string;
+  error?: string;
 }
 
 // Held exclusively in JS memory (never written to localStorage or sessionStorage)
@@ -53,7 +86,17 @@ export function hasStaffSmsToken(): boolean {
   return Boolean(staffBearerToken);
 }
 
-export function normalizeZimbabwePhone(raw: string): { valid: boolean; normalized: string } {
+/**
+ * Validates and normalizes Zimbabwean mobile numbers into E.164 (+2637...)
+ * and InboxIQ format (2637...).
+ * Supported networks: Econet (077, 078), NetOne (071), Telecel (073).
+ */
+export function normalizeZimbabwePhone(raw: string): {
+  valid: boolean;
+  normalized: string;
+  msisdn: string;
+  network?: 'Econet' | 'NetOne' | 'Telecel';
+} {
   const stripped = (raw || '').replace(/[\s\-().]/g, '');
   let candidate = stripped;
 
@@ -61,19 +104,34 @@ export function normalizeZimbabwePhone(raw: string): { valid: boolean; normalize
     candidate = '+' + candidate.slice(2);
   } else if (/^07[1378]\d{7}$/.test(candidate)) {
     candidate = '+263' + candidate.slice(1);
-  } else if (/^0\d{8,9}$/.test(candidate)) {
-    candidate = '+263' + candidate.slice(1);
-  } else if (/^263\d{9}$/.test(candidate)) {
+  } else if (/^2637[1378]\d{7}$/.test(candidate)) {
     candidate = '+' + candidate;
   } else if (/^7[1378]\d{7}$/.test(candidate)) {
     candidate = '+263' + candidate;
-  } else if (!candidate.startsWith('+') && /^\d{10,15}$/.test(candidate)) {
-    candidate = '+' + candidate;
   }
 
+  const zwMatch = candidate.match(/^\+263(7[1378])(\d{7})$/);
+  if (!zwMatch) {
+    return {
+      valid: false,
+      normalized: candidate,
+      msisdn: '',
+    };
+  }
+
+  const prefix = zwMatch[1];
+  const network: 'Econet' | 'NetOne' | 'Telecel' =
+    prefix === '77' || prefix === '78'
+      ? 'Econet'
+      : prefix === '71'
+      ? 'NetOne'
+      : 'Telecel';
+
   return {
-    valid: /^\+[1-9]\d{7,14}$/.test(candidate),
+    valid: true,
     normalized: candidate,
+    msisdn: candidate.slice(1),
+    network,
   };
 }
 
@@ -138,15 +196,66 @@ export async function sendSmsBatch(
   meta: {
     category: SmsCategory;
     sentBy: string;
-    sentByRole: 'admin' | 'teacher';
+    sentByRole: 'admin' | 'teacher' | 'system';
+    skipClientDedupe?: boolean;
   }
 ): Promise<SmsDispatchResponse> {
   if (!recipients || recipients.length === 0) {
     return {
       success: false,
       sentCount: 0,
+      duplicateCount: 0,
       failedCount: 0,
-      error: 'No valid recipients selected.',
+      error: 'No valid Zimbabwean mobile recipients selected.',
+      results: [],
+    };
+  }
+
+  // Client-side duplicate filtering before sending to backend
+  const seenKeys = new Set<string>();
+  const filteredRecipients: SmsRecipientInput[] = [];
+  let clientSkippedDuplicates = 0;
+
+  for (const r of recipients) {
+    const check = normalizeZimbabwePhone(r.to);
+    const key = r.dedupeKey
+      ? `key:${r.dedupeKey}`
+      : check.valid
+      ? `msg:${check.msisdn}::${r.message.trim().toLowerCase()}`
+      : '';
+
+    if (!meta.skipClientDedupe && key) {
+      if (
+        seenKeys.has(key) ||
+        dataService.hasRecentSmsLog({
+          phone: check.normalized,
+          message: r.message,
+          dedupeKey: r.dedupeKey,
+        })
+      ) {
+        clientSkippedDuplicates++;
+        continue;
+      }
+      seenKeys.add(key);
+    }
+    filteredRecipients.push({
+      ...r,
+      to: check.valid ? check.normalized : r.to,
+    });
+  }
+
+  if (filteredRecipients.length === 0) {
+    return {
+      success: true,
+      provider: 'inboxiq',
+      senderId: 'InboxIQ',
+      sentCount: 0,
+      duplicateCount: clientSkippedDuplicates,
+      failedCount: 0,
+      error:
+        clientSkippedDuplicates > 0
+          ? `Prevented ${clientSkippedDuplicates} duplicate SMS notification(s) already dispatched.`
+          : 'No recipients to send.',
       results: [],
     };
   }
@@ -165,11 +274,13 @@ export async function sendSmsBatch(
       headers,
       credentials: 'include',
       body: JSON.stringify({
-        recipients: recipients.map((r) => ({
+        recipients: filteredRecipients.map((r) => ({
           to: r.to,
           message: r.message,
           recipientName: r.recipientName,
+          recipientRole: r.recipientRole,
           studentId: r.studentId,
+          dedupeKey: r.dedupeKey,
         })),
       }),
     });
@@ -181,7 +292,8 @@ export async function sendSmsBatch(
         success: false,
         requiresReauth: true,
         sentCount: 0,
-        failedCount: recipients.length,
+        duplicateCount: clientSkippedDuplicates,
+        failedCount: filteredRecipients.length,
         error: data?.error || 'Please verify your staff password to unlock SMS sending.',
         results: [],
       };
@@ -191,7 +303,8 @@ export async function sendSmsBatch(
       return {
         success: false,
         sentCount: 0,
-        failedCount: recipients.length,
+        duplicateCount: clientSkippedDuplicates,
+        failedCount: filteredRecipients.length,
         error: data?.error || `SMS dispatch failed (HTTP ${resp.status}).`,
         results: [],
       };
@@ -199,52 +312,141 @@ export async function sendSmsBatch(
 
     const now = new Date().toISOString();
     const metaByPhoneAndStudent = new Map<string, SmsRecipientInput>();
-    recipients.forEach((r) => {
-      const k = `${r.to}::${r.studentId || ''}`;
+    filteredRecipients.forEach((r) => {
+      const k = `${r.to}::${r.studentId || ''}::${r.dedupeKey || ''}`;
       metaByPhoneAndStudent.set(k, r);
     });
 
-    const logs: SmsLog[] = data.results.map((res: any, index: number) => {
-      const matchedInput =
-        metaByPhoneAndStudent.get(`${res.to}::${res.studentId || ''}`) || recipients[index];
-      return {
-        id: `sms-${Date.now()}-${index}-${Math.floor(Math.random() * 1000)}`,
-        recipientPhone: res.normalizedTo || res.to || matchedInput?.to || '',
-        recipientName:
-          res.recipientName || matchedInput?.recipientName || matchedInput?.studentName || 'Parent / Guardian',
-        studentId: res.studentId || matchedInput?.studentId,
-        studentName: matchedInput?.studentName,
-        classId: matchedInput?.classId,
-        className: matchedInput?.className,
-        message: matchedInput?.message || '',
-        category: meta.category,
-        provider: String(res.provider || data.provider || 'simulation'),
-        mode: res.mode === 'live' ? 'live' : 'sandbox',
-        status: res.status || 'Failed',
-        providerMessageId: res.providerMessageId,
-        errorMessage: res.error,
-        sentBy: meta.sentBy,
-        sentByRole: meta.sentByRole,
-        createdAt: now,
-      };
-    });
+    const logs: SmsLog[] = data.results
+      .filter((res: any) => !res.skippedDuplicate)
+      .map((res: any, index: number) => {
+        const matchedInput =
+          metaByPhoneAndStudent.get(
+            `${res.normalizedTo || res.to}::${res.studentId || ''}::${res.dedupeKey || ''}`
+          ) || filteredRecipients[index];
+        return {
+          id: `sms-${Date.now()}-${index}-${Math.floor(Math.random() * 1000)}`,
+          recipientPhone: res.normalizedTo || res.to || matchedInput?.to || '',
+          recipientName:
+            res.recipientName ||
+            matchedInput?.recipientName ||
+            matchedInput?.studentName ||
+            'Recipient',
+          recipientRole: res.recipientRole || matchedInput?.recipientRole,
+          studentId: res.studentId || matchedInput?.studentId,
+          studentName: matchedInput?.studentName,
+          classId: matchedInput?.classId,
+          className: matchedInput?.className,
+          message: matchedInput?.message || '',
+          category: meta.category,
+          provider: String(res.provider || data.provider || 'inboxiq'),
+          senderId: String(res.senderId || data.senderId || 'InboxIQ'),
+          dedupeKey: res.dedupeKey || matchedInput?.dedupeKey,
+          mode: res.mode === 'live' ? 'live' : 'sandbox',
+          status: res.status || 'Failed',
+          providerMessageId: res.providerMessageId,
+          errorMessage: res.error,
+          sentBy: meta.sentBy,
+          sentByRole: meta.sentByRole,
+          createdAt: now,
+        };
+      });
 
-    dataService.addSmsLogs(logs);
-    dataService.logActivity({
-      user: meta.sentBy,
-      role: meta.sentByRole,
-      action: `SMS Gateway dispatch (${meta.category})`,
-      details: `${data.sentCount} delivered/queued, ${data.failedCount} failed via ${data.provider} (${data.mode})`,
-    });
+    if (logs.length > 0) {
+      dataService.addSmsLogs(logs);
+      dataService.logActivity({
+        user: meta.sentBy,
+        role: meta.sentByRole === 'system' ? 'admin' : meta.sentByRole,
+        action: `InboxIQ SMS dispatch (${meta.category})`,
+        details: `${data.sentCount} sent/queued, ${
+          (data.duplicateCount || 0) + clientSkippedDuplicates
+        } duplicate(s) skipped, ${data.failedCount} failed via ${data.provider} (${data.mode})`,
+      });
+    }
 
-    return data as SmsDispatchResponse;
+    return {
+      ...(data as SmsDispatchResponse),
+      duplicateCount: (data.duplicateCount || 0) + clientSkippedDuplicates,
+    };
   } catch (err) {
     return {
       success: false,
       sentCount: 0,
-      failedCount: recipients.length,
+      duplicateCount: clientSkippedDuplicates,
+      failedCount: filteredRecipients.length,
       error: err instanceof Error ? err.message : 'Network error connecting to SMS gateway.',
       results: [],
+    };
+  }
+}
+
+export async function requestPasswordResetOtpSms(params: {
+  identifier: string;
+  role: 'teacher' | 'student';
+}): Promise<OtpRequestResponse> {
+  try {
+    const resp = await fetch('/api/sms/otp/request', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+      },
+      body: JSON.stringify(params),
+    });
+    const data = (await resp.json().catch(() => ({}))) as OtpRequestResponse;
+    if (data.success) {
+      // Log non-secret OTP dispatch record to SMS History (never store actual OTP code)
+      dataService.addSmsLogs([
+        {
+          id: `sms-otp-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+          recipientPhone: data.maskedPhone || 'Protected',
+          recipientName: `${params.role === 'teacher' ? 'Teacher' : 'Student'}: ${params.identifier}`,
+          recipientRole: params.role,
+          message: 'Password reset OTP sent via InboxIQ SMS (6-digit code hidden for security).',
+          category: 'otp',
+          provider: data.provider || 'inboxiq',
+          senderId: data.senderId || 'InboxIQ',
+          mode: data.mode === 'live' ? 'live' : 'sandbox',
+          status: data.status || 'Sandbox',
+          sentBy: 'System Security',
+          sentByRole: 'system',
+          createdAt: new Date().toISOString(),
+        },
+      ]);
+    }
+    return data;
+  } catch {
+    return {
+      success: false,
+      error: 'Unable to reach SMS OTP service right now.',
+    };
+  }
+}
+
+export async function verifyPasswordResetOtpSms(params: {
+  identifier: string;
+  role: 'teacher' | 'student';
+  otp: string;
+  newPassword: string;
+  confirmPassword: string;
+}): Promise<OtpVerifyResponse> {
+  try {
+    const resp = await fetch('/api/sms/otp/verify', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+      },
+      body: JSON.stringify(params),
+    });
+    return (await resp.json().catch(() => ({
+      success: false,
+      error: 'Invalid server response while verifying OTP.',
+    }))) as OtpVerifyResponse;
+  } catch {
+    return {
+      success: false,
+      error: 'Unable to reach SMS OTP verification service.',
     };
   }
 }
@@ -256,4 +458,6 @@ export default {
   clearStaffSession,
   getSmsGatewayStatus,
   sendSmsBatch,
+  requestPasswordResetOtpSms,
+  verifyPasswordResetOtpSms,
 };

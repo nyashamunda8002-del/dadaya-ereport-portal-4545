@@ -4,6 +4,7 @@ import { DadayaCrest } from '../components/DadayaLogo';
 import GundaDigitalsFloatingBadge from '../components/GundaDigitalsFloatingBadge';
 import TeacherForgotPasswordModal from '../components/TeacherForgotPasswordModal';
 import TeacherRegisterModal from '../components/TeacherRegisterModal';
+import SmsOtpResetModal from '../components/SmsOtpResetModal';
 import dataService from '../services/dataService';
 import {
   Eye,
@@ -30,6 +31,10 @@ export const LoginView: React.FC = () => {
   const [showForgotPassword, setShowForgotPassword] = useState(false);
   const [showTeacherForgotPassword, setShowTeacherForgotPassword] = useState(false);
   const [showTeacherRegister, setShowTeacherRegister] = useState(false);
+  const [smsOtpModal, setSmsOtpModal] = useState<{ open: boolean; role: 'teacher' | 'student' }>({
+    open: false,
+    role: 'teacher',
+  });
   const [resetOobCode, setResetOobCode] = useState<string | null>(null);
 
   // Network and offline sync state
@@ -358,7 +363,7 @@ export const LoginView: React.FC = () => {
                 {isLoading ? 'Authenticating...' : 'Sign In to Faculty Portal'}
               </button>
 
-              <div className="pt-2 text-center">
+              <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
                 <button
                   type="button"
                   onClick={() => {
@@ -368,6 +373,17 @@ export const LoginView: React.FC = () => {
                   className="text-xs font-semibold text-[#1557B0] hover:text-[#082B63] hover:underline cursor-pointer"
                 >
                   New faculty? Register as Teacher
+                </button>
+                <span className="text-slate-300">•</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setErrorMsg(null);
+                    setSmsOtpModal({ open: true, role: 'teacher' });
+                  }}
+                  className="text-xs font-semibold text-slate-600 hover:text-[#1557B0] hover:underline cursor-pointer"
+                >
+                  Reset via SMS OTP
                 </button>
               </div>
             </form>
@@ -498,10 +514,13 @@ export const LoginView: React.FC = () => {
                   </label>
                   <button
                     type="button"
-                    onClick={() => setShowForgotPassword(true)}
+                    onClick={() => {
+                      setErrorMsg(null);
+                      setSmsOtpModal({ open: true, role: 'student' });
+                    }}
                     className="text-xs font-semibold text-[#1557B0] hover:underline cursor-pointer"
                   >
-                    Forgot password?
+                    Forgot password? (SMS OTP)
                   </button>
                 </div>
                 <div className="relative">
@@ -560,10 +579,11 @@ export const LoginView: React.FC = () => {
       </main>
 
       {/* 4. Subtle Clean Footer */}
-      <footer className="relative z-10 w-full py-4 px-4 text-center text-xs text-white/85 font-medium tracking-wide drop-shadow-md flex flex-col items-center gap-2.5">
-        <div>© 2026 Dadaya High School • Education for Life • Imfundo Yempilo • Dzidzo Youpenyu</div>
-        <GundaDigitalsFloatingBadge />
+      <footer className="relative z-10 w-full py-4 px-4 text-center text-xs text-white/85 font-medium tracking-wide drop-shadow-md">
+        © 2026 Dadaya High School • Education for Life • Imfundo Yempilo • Dzidzo Youpenyu
       </footer>
+
+      <GundaDigitalsFloatingBadge />
 
       {/* Forgot Password Modal */}
       {showForgotPassword && (
@@ -639,6 +659,32 @@ export const LoginView: React.FC = () => {
           setSuccessMsg(
             `Teacher account registered for ${registeredEmail}. Sign in below using your password.`
           );
+        }}
+      />
+      {/* InboxIQ SMS OTP Password Reset Modal */}
+      <SmsOtpResetModal
+        isOpen={smsOtpModal.open}
+        role={smsOtpModal.role}
+        initialIdentifier={
+          smsOtpModal.role === 'teacher'
+            ? teacherForm.email
+            : studentForm.schoolId
+            ? `DHS${studentForm.schoolId}`
+            : ''
+        }
+        onClose={() => setSmsOtpModal((prev) => ({ ...prev, open: false }))}
+        onComplete={(identifier) => {
+          setSmsOtpModal((prev) => ({ ...prev, open: false }));
+          setErrorMsg(null);
+          if (smsOtpModal.role === 'teacher') {
+            setActivePortal('teacher');
+            setTeacherForm({ email: identifier, password: '' });
+            setSuccessMsg(`Password updated for ${identifier} via SMS OTP. Sign in below.`);
+          } else {
+            setActivePortal('student');
+            setStudentForm({ schoolId: identifier.replace(/^DHS/i, ''), password: '' });
+            setSuccessMsg(`Password updated for ${identifier} via SMS OTP. Sign in below.`);
+          }
         }}
       />
     </div>

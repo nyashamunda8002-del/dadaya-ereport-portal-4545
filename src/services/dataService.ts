@@ -2129,6 +2129,53 @@ class DataService {
     return true;
   }
 
+  public async updateStudentPasswordAfterVerification(
+    studentId: string,
+    newPassword: string
+  ): Promise<boolean> {
+    const cleanId = studentId.trim().toUpperCase();
+    if (!cleanId || !newPassword) return false;
+
+    const student = this.state.students.find((s) => s.id.trim().toUpperCase() === cleanId);
+    if (!student) return false;
+
+    const updatedStudent: Student = {
+      ...student,
+      password: newPassword,
+    };
+
+    const idx = this.state.students.findIndex((s) => s.id === student.id);
+    if (idx >= 0) {
+      this.state.students[idx] = updatedStudent;
+    }
+
+    this.logActivity({
+      user: `${updatedStudent.name} ${updatedStudent.surname}`,
+      role: 'student',
+      action: 'Student password reset completed after InboxIQ SMS OTP verification',
+      details: `Account ${cleanId} verified via 6-digit SMS OTP`,
+    });
+
+    this.saveLocalState();
+    this.persistDocWriteAhead(
+      'student',
+      updatedStudent.id,
+      `${updatedStudent.name} ${updatedStudent.surname}`,
+      updatedStudent,
+      'students'
+    );
+
+    if (typeof navigator === 'undefined' || navigator.onLine) {
+      try {
+        await setDoc(doc(db, 'students', updatedStudent.id), updatedStudent, { merge: true });
+      } catch (err) {
+        console.warn('Student password Firestore sync queued:', err instanceof Error ? err.message : err);
+      }
+    }
+
+    return true;
+  }
+
   // --- Marks Engine ---
   public getMarks(filters?: {
     classId?: string;
@@ -2786,6 +2833,9 @@ class DataService {
       if (entry.studentName) clean.studentName = entry.studentName.slice(0, 120);
       if (entry.classId) clean.classId = entry.classId.slice(0, 64);
       if (entry.className) clean.className = entry.className.slice(0, 100);
+      if (entry.recipientRole) clean.recipientRole = entry.recipientRole;
+      if (entry.senderId) clean.senderId = entry.senderId.slice(0, 32);
+      if (entry.dedupeKey) clean.dedupeKey = entry.dedupeKey.slice(0, 160);
       if (entry.providerMessageId) clean.providerMessageId = entry.providerMessageId.slice(0, 120);
       if (entry.errorMessage) clean.errorMessage = entry.errorMessage.slice(0, 300);
       return clean;
@@ -2795,7 +2845,7 @@ class DataService {
     const merged = [
       ...sanitizedEntries.filter((e) => !existingIds.has(e.id)),
       ...(this.state.smsLogs || []),
-    ].slice(0, 150);
+    ].slice(0, 200);
 
     this.state.smsLogs = merged;
     this.saveLocalState();
@@ -2807,7 +2857,33 @@ class DataService {
     });
   }
 
-  public getSmsLogs(limit = 100): SmsLog[] {
+  public hasRecentSmsLog(params: {
+    phone?: string;
+    message?: string;
+    dedupeKey?: string;
+    windowMs?: number;
+  }): boolean {
+    const now = Date.now();
+    const defaultWindowMs = params.dedupeKey ? 24 * 60 * 60 * 1000 : 5 * 60 * 1000;
+    const windowMs = params.windowMs ?? defaultWindowMs;
+    const normPhone = (params.phone || '').replace(/[\s\-().]/g, '');
+    const normMsg = (params.message || '').trim().toLowerCase();
+
+    return (this.state.smsLogs || []).some((log) => {
+      if (log.status === 'Failed') return false;
+      const logTime = Date.parse(log.createdAt || '');
+      if (Number.isNaN(logTime) || now - logTime > windowMs) return false;
+      if (params.dedupeKey && log.dedupeKey === params.dedupeKey) return true;
+      if (normPhone && normMsg) {
+        const logPhone = (log.recipientPhone || '').replace(/[\s\-().]/g, '');
+        const logMsg = (log.message || '').trim().toLowerCase();
+        if (logPhone === normPhone && logMsg === normMsg) return true;
+      }
+      return false;
+    });
+  }
+
+  public getSmsLogs(limit = 150): SmsLog[] {
     return (this.state.smsLogs || []).slice(0, limit);
   }
 

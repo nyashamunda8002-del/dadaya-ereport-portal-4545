@@ -21,6 +21,7 @@ export interface Student {
   password?: string;
   guardianName?: string;
   guardianPhone?: string;
+  phone?: string;
   address?: string;
 }
 
@@ -136,12 +137,14 @@ export interface GradeBoundary {
 }
 
 export type SmsStatus = 'Sent' | 'Queued' | 'Sandbox' | 'Failed';
-export type SmsCategory = 'results' | 'announcement' | 'fee_reminder' | 'custom';
+export type SmsCategory = 'results' | 'announcement' | 'fee_reminder' | 'custom' | 'otp';
+export type SmsRecipientRole = 'parent' | 'teacher' | 'student' | 'manual';
 
 export interface SmsLog {
   id: string;
   recipientPhone: string;
   recipientName: string;
+  recipientRole?: SmsRecipientRole;
   studentId?: string;
   studentName?: string;
   classId?: string;
@@ -149,12 +152,14 @@ export interface SmsLog {
   message: string;
   category: SmsCategory;
   provider: string;
+  senderId?: string;
+  dedupeKey?: string;
   mode: 'live' | 'sandbox';
   status: SmsStatus;
   providerMessageId?: string;
   errorMessage?: string;
   sentBy: string;
-  sentByRole: 'admin' | 'teacher';
+  sentByRole: 'admin' | 'teacher' | 'system';
   createdAt: string;
 }
 
@@ -162,6 +167,7 @@ export interface SmsSettings {
   senderLabel: string;
   includeSchoolSignature: boolean;
   autoIncludePortalReminder: boolean;
+  autoNotifyOnPublish?: boolean;
 }
 
 export interface SchoolSettings {

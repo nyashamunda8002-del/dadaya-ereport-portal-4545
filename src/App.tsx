@@ -235,10 +235,11 @@ const MainAppContent: React.FC = () => {
             <span className="text-[11px] font-medium text-slate-400">
               © 2026 Dadaya High School • E-REPORT Portal
             </span>
-            <GundaDigitalsFloatingBadge />
           </footer>
         </main>
       </div>
+
+      <GundaDigitalsFloatingBadge />
 
       {/* Official Student Report Card Modal (A4 Printable) */}
       <ReportCardModal

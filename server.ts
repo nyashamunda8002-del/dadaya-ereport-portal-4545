@@ -31,32 +31,93 @@ interface AuthenticatedRequest extends Request {
   staffUser?: StaffTokenPayload;
 }
 
-type SmsProviderId = 'africastalking' | 'twilio' | 'bulksms' | 'custom_webhook' | 'simulation';
+type SmsProviderId = 'inboxiq' | 'africastalking' | 'twilio' | 'bulksms' | 'custom_webhook' | 'simulation';
 
 interface SmsGatewayConfig {
   provider: SmsProviderId;
   mode: 'live' | 'sandbox';
   senderId: string;
+  endpoint?: string;
   configuredProviders: SmsProviderId[];
+  missingRequirements: string[];
 }
 
 interface DispatchTarget {
   to: string;
   message: string;
   recipientName?: string;
+  recipientRole?: 'parent' | 'teacher' | 'student' | 'manual';
   studentId?: string;
+  dedupeKey?: string;
 }
 
 interface DispatchOutcome {
   to: string;
   normalizedTo: string;
+  network?: string;
   recipientName?: string;
+  recipientRole?: 'parent' | 'teacher' | 'student' | 'manual';
   studentId?: string;
+  dedupeKey?: string;
+  skippedDuplicate?: boolean;
   status: 'Sent' | 'Queued' | 'Sandbox' | 'Failed';
   provider: SmsProviderId;
+  senderId: string;
   mode: 'live' | 'sandbox';
   providerMessageId?: string;
   error?: string;
+}
+
+// Bounded in-memory deduplication & OTP stores (no plaintext OTPs stored)
+const SMS_CONTENT_DEDUPE_TTL_MS = 5 * 60 * 1000; // 5 minutes for identical recipient + text
+const SMS_KEY_DEDUPE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours for explicit dedupe keys (e.g. report publish)
+const recentSmsDedupeCache = new Map<string, number>();
+
+interface OtpRecord {
+  otpHash: string;
+  accountId: string;
+  email?: string;
+  role: 'teacher' | 'student';
+  maskedPhone: string;
+  expiresAt: number;
+  lastSentAt: number;
+  attempts: number;
+}
+const smsOtpStore = new Map<string, OtpRecord>();
+const OTP_TTL_MS = 10 * 60 * 1000; // 10 minutes
+const OTP_COOLDOWN_MS = 60 * 1000; // 60 seconds between requests
+const OTP_MAX_ATTEMPTS = 5;
+
+function pruneDedupeCache(now: number) {
+  if (recentSmsDedupeCache.size < 500) return;
+  for (const [key, expiresAt] of recentSmsDedupeCache.entries()) {
+    if (now > expiresAt) recentSmsDedupeCache.delete(key);
+  }
+}
+
+function hashOtp(identifier: string, role: string, otp: string): string {
+  return crypto
+    .createHmac('sha256', SIGNING_KEY)
+    .update(`${role}:${identifier}:${otp}`)
+    .digest('hex');
+}
+
+function maskPhone(e164: string): string {
+  if (e164.length <= 6) return '***';
+  return `${e164.slice(0, 4)} *** *** ${e164.slice(-2)}`;
+}
+
+function validateStrongPassword(password: string, confirmPassword: string): string | null {
+  if (password.length < 8) return 'New password must be at least 8 characters long.';
+  if (!/[A-Z]/.test(password) || !/[a-z]/.test(password)) {
+    return 'New password must include both uppercase and lowercase letters.';
+  }
+  if (!/[0-9]/.test(password)) return 'New password must include at least one number.';
+  if (!/[^A-Za-z0-9]/.test(password)) {
+    return 'New password must include at least one special character (e.g. !@#$%).';
+  }
+  if (password !== confirmPassword) return 'New password and confirmation do not match.';
+  return null;
 }
 
 // Initialize Firebase client SDK lazily on server for teacher credential verification
@@ -185,9 +246,15 @@ function requireStaffAuth(req: AuthenticatedRequest, res: Response, next: NextFu
   });
 }
 
-function normalizePhoneToE164(raw: string): { valid: boolean; normalized: string; error?: string } {
+function normalizePhoneToE164(raw: string): {
+  valid: boolean;
+  normalized: string;
+  msisdn: string;
+  network?: string;
+  error?: string;
+} {
   if (!raw || typeof raw !== 'string') {
-    return { valid: false, normalized: '', error: 'Phone number is required.' };
+    return { valid: false, normalized: '', msisdn: '', error: 'Mobile number is required.' };
   }
   const stripped = raw.replace(/[\s\-().]/g, '');
   let candidate = stripped;
@@ -195,28 +262,38 @@ function normalizePhoneToE164(raw: string): { valid: boolean; normalized: string
   if (candidate.startsWith('00')) {
     candidate = '+' + candidate.slice(2);
   } else if (/^07[1378]\d{7}$/.test(candidate)) {
-    // Zimbabwe mobile numbers: 077..., 078..., 071..., 073...
     candidate = '+263' + candidate.slice(1);
-  } else if (/^0\d{8,9}$/.test(candidate)) {
-    // Zimbabwe landline/general national number starting with 0
-    candidate = '+263' + candidate.slice(1);
-  } else if (/^263\d{9}$/.test(candidate)) {
+  } else if (/^2637[1378]\d{7}$/.test(candidate)) {
     candidate = '+' + candidate;
   } else if (/^7[1378]\d{7}$/.test(candidate)) {
     candidate = '+263' + candidate;
-  } else if (!candidate.startsWith('+') && /^\d{10,15}$/.test(candidate)) {
-    candidate = '+' + candidate;
   }
 
-  if (!/^\+[1-9]\d{7,14}$/.test(candidate)) {
+  // Strict Zimbabwean mobile validation: Econet (077/078), NetOne (071), Telecel (073)
+  const zwMatch = candidate.match(/^\+263(7[1378])(\d{7})$/);
+  if (!zwMatch) {
     return {
       valid: false,
       normalized: candidate,
-      error: `Invalid mobile number "${raw}". Use Zimbabwe format (e.g. 0771234567 or +263771234567).`,
+      msisdn: '',
+      error: `Invalid Zimbabwean mobile number "${raw}". Use +26377XXXXXXX, +26378XXXXXXX, +26371XXXXXXX, +26373XXXXXXX, or local 07X format.`,
     };
   }
 
-  return { valid: true, normalized: candidate };
+  const prefix = zwMatch[1];
+  const network =
+    prefix === '77' || prefix === '78'
+      ? 'Econet'
+      : prefix === '71'
+      ? 'NetOne'
+      : 'Telecel';
+
+  return {
+    valid: true,
+    normalized: candidate,
+    msisdn: candidate.slice(1), // e.g. 263771234567 (InboxIQ documented format)
+    network,
+  };
 }
 
 function isSafeExternalHttpsUrl(rawUrl: string): boolean {
@@ -252,8 +329,21 @@ function isSafeExternalHttpsUrl(rawUrl: string): boolean {
   }
 }
 
+const DEFAULT_INBOXIQ_SMS_URL = 'https://api.inboxiq.co.zw/api/v1/send-sms';
+
+function getInboxIqEndpoint(): string {
+  const configured = (process.env.INBOXIQ_SMS_URL || DEFAULT_INBOXIQ_SMS_URL).trim();
+  return isSafeExternalHttpsUrl(configured) ? configured : DEFAULT_INBOXIQ_SMS_URL;
+}
+
 function resolveSmsGatewayConfig(): SmsGatewayConfig {
   const configuredProviders: SmsProviderId[] = [];
+  const inboxIqKey = (process.env.INBOXIQ_API_KEY || process.env.INBOXIQ_APPLICATION_ID || '').trim();
+  const inboxIqBasicAuth = (process.env.INBOXIQ_BASIC_AUTH || '').trim();
+
+  if (inboxIqKey && inboxIqBasicAuth) {
+    configuredProviders.push('inboxiq');
+  }
   if (process.env.AFRICASTALKING_API_KEY && process.env.AFRICASTALKING_USERNAME) {
     configuredProviders.push('africastalking');
   }
@@ -271,29 +361,118 @@ function resolveSmsGatewayConfig(): SmsGatewayConfig {
     configuredProviders.push('custom_webhook');
   }
 
-  const requested = (process.env.SMS_PROVIDER || '').trim().toLowerCase() as SmsProviderId;
-  let activeProvider: SmsProviderId = 'simulation';
+  const requested = (process.env.SMS_PROVIDER || 'inboxiq').trim().toLowerCase() as SmsProviderId;
+  const senderId = (
+    process.env.INBOXIQ_SENDER_ID ||
+    process.env.SMS_SENDER_ID ||
+    'InboxIQ'
+  ).trim();
 
+  if (requested === 'inboxiq') {
+    const missingRequirements: string[] = [];
+    if (!inboxIqKey) {
+      missingRequirements.push('INBOXIQ_APPLICATION_ID (or INBOXIQ_API_KEY) for the documented `key` header');
+    }
+    if (!inboxIqBasicAuth) {
+      missingRequirements.push(
+        'INBOXIQ_BASIC_AUTH (official InboxIQ API requires HTTP Basic Authorization header in addition to the `key` header)'
+      );
+    }
+    const isLive = missingRequirements.length === 0;
+    return {
+      provider: 'inboxiq',
+      mode: isLive ? 'live' : 'sandbox',
+      senderId,
+      endpoint: getInboxIqEndpoint(),
+      configuredProviders,
+      missingRequirements,
+    };
+  }
+
+  let activeProvider: SmsProviderId = 'simulation';
   if (requested && requested !== 'simulation' && configuredProviders.includes(requested)) {
     activeProvider = requested;
-  } else if (requested === 'simulation') {
-    activeProvider = 'simulation';
   } else if (configuredProviders.length > 0) {
     activeProvider = configuredProviders[0];
   }
-
-  const senderId =
-    process.env.AFRICASTALKING_SENDER_ID ||
-    process.env.TWILIO_FROM_NUMBER ||
-    process.env.BULKSMS_FROM ||
-    process.env.SMS_SENDER_ID ||
-    'DADAYA';
 
   return {
     provider: activeProvider,
     mode: activeProvider === 'simulation' ? 'sandbox' : 'live',
     senderId,
+    endpoint: activeProvider === 'inboxiq' ? getInboxIqEndpoint() : undefined,
     configuredProviders,
+    missingRequirements: [],
+  };
+}
+
+/**
+ * Official InboxIQ Single SMS API:
+ *   POST https://api.inboxiq.co.zw/api/v1/send-sms
+ *   Headers:
+ *     Authorization: Basic <base64 credential>
+ *     key: <Application API Key>
+ *     Content-Type: application/json
+ *   Body:
+ *     { "destination": "263771234567", "messageText": "..." }
+ * Sender ID ("InboxIQ") is managed per Application on the InboxIQ dashboard.
+ */
+async function sendViaInboxIq(
+  msisdn: string,
+  messageText: string
+): Promise<{ status: 'Sent' | 'Queued' | 'Failed'; messageId?: string; error?: string }> {
+  const endpoint = getInboxIqEndpoint();
+  const appKey = (process.env.INBOXIQ_API_KEY || process.env.INBOXIQ_APPLICATION_ID || '').trim();
+  const basicAuth = (process.env.INBOXIQ_BASIC_AUTH || '').trim();
+
+  if (!appKey) {
+    return {
+      status: 'Failed',
+      error: 'InboxIQ application key (INBOXIQ_API_KEY or INBOXIQ_APPLICATION_ID) is not configured on the server.',
+    };
+  }
+  if (!basicAuth) {
+    return {
+      status: 'Failed',
+      error:
+        'InboxIQ API requires HTTP Basic Authorization (Authorization: Basic ...) in addition to the application key header. Configure INBOXIQ_BASIC_AUTH on the server to enable live delivery.',
+    };
+  }
+
+  const authHeader = /^Basic\s+/i.test(basicAuth) ? basicAuth : `Basic ${basicAuth}`;
+
+  const resp = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      Authorization: authHeader,
+      key: appKey,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      destination: msisdn,
+      messageText,
+    }),
+  });
+
+  const rawText = await resp.text();
+  let data: any = {};
+  try {
+    data = rawText ? JSON.parse(rawText) : {};
+  } catch {
+    data = { message: rawText };
+  }
+
+  if (!resp.ok) {
+    return {
+      status: 'Failed',
+      error: data?.message || data?.error || data?.description || `InboxIQ HTTP ${resp.status}`,
+    };
+  }
+
+  const providerMessageId = data?.id || data?.messageId || data?.reference || data?.data?.id;
+  return {
+    status: 'Sent',
+    messageId: providerMessageId ? String(providerMessageId) : undefined,
   };
 }
 
@@ -438,7 +617,8 @@ async function sendViaCustomWebhook(
 
 async function dispatchSingleSms(
   target: DispatchTarget,
-  config: SmsGatewayConfig
+  config: SmsGatewayConfig,
+  options?: { allowDuplicate?: boolean }
 ): Promise<DispatchOutcome> {
   const phoneCheck = normalizePhoneToE164(target.to);
   if (!phoneCheck.valid) {
@@ -446,9 +626,12 @@ async function dispatchSingleSms(
       to: target.to,
       normalizedTo: phoneCheck.normalized,
       recipientName: target.recipientName,
+      recipientRole: target.recipientRole,
       studentId: target.studentId,
+      dedupeKey: target.dedupeKey,
       status: 'Failed',
       provider: config.provider,
+      senderId: config.senderId,
       mode: config.mode,
       error: phoneCheck.error,
     };
@@ -459,10 +642,14 @@ async function dispatchSingleSms(
     return {
       to: target.to,
       normalizedTo: phoneCheck.normalized,
+      network: phoneCheck.network,
       recipientName: target.recipientName,
+      recipientRole: target.recipientRole,
       studentId: target.studentId,
+      dedupeKey: target.dedupeKey,
       status: 'Failed',
       provider: config.provider,
+      senderId: config.senderId,
       mode: config.mode,
       error: 'SMS message text cannot be empty.',
     };
@@ -471,31 +658,78 @@ async function dispatchSingleSms(
     return {
       to: target.to,
       normalizedTo: phoneCheck.normalized,
+      network: phoneCheck.network,
       recipientName: target.recipientName,
+      recipientRole: target.recipientRole,
       studentId: target.studentId,
+      dedupeKey: target.dedupeKey,
       status: 'Failed',
       provider: config.provider,
+      senderId: config.senderId,
       mode: config.mode,
       error: 'SMS message exceeds 640-character limit.',
     };
   }
 
-  if (config.provider === 'simulation') {
+  // Server-side duplicate SMS prevention
+  const now = Date.now();
+  pruneDedupeCache(now);
+  const contentHash = crypto
+    .createHash('sha256')
+    .update(`${phoneCheck.msisdn}::${cleanMessage.toLowerCase()}`)
+    .digest('hex')
+    .slice(0, 24);
+  const dedupeCacheKey = target.dedupeKey ? `key:${target.dedupeKey}` : `msg:${contentHash}`;
+  const dedupeTtl = target.dedupeKey ? SMS_KEY_DEDUPE_TTL_MS : SMS_CONTENT_DEDUPE_TTL_MS;
+
+  if (!options?.allowDuplicate) {
+    const existingExpiry = recentSmsDedupeCache.get(dedupeCacheKey);
+    if (existingExpiry && now < existingExpiry) {
+      return {
+        to: target.to,
+        normalizedTo: phoneCheck.normalized,
+        network: phoneCheck.network,
+        recipientName: target.recipientName,
+        recipientRole: target.recipientRole,
+        studentId: target.studentId,
+        dedupeKey: target.dedupeKey,
+        skippedDuplicate: true,
+        status: 'Failed',
+        provider: config.provider,
+        senderId: config.senderId,
+        mode: config.mode,
+        error: 'Duplicate SMS prevented (identical notification already dispatched recently).',
+      };
+    }
+  }
+
+  if (config.mode === 'sandbox' || config.provider === 'simulation') {
+    recentSmsDedupeCache.set(dedupeCacheKey, now + dedupeTtl);
     return {
       to: target.to,
       normalizedTo: phoneCheck.normalized,
+      network: phoneCheck.network,
       recipientName: target.recipientName,
+      recipientRole: target.recipientRole,
       studentId: target.studentId,
+      dedupeKey: target.dedupeKey,
       status: 'Sandbox',
-      provider: 'simulation',
+      provider: config.provider,
+      senderId: config.senderId,
       mode: 'sandbox',
-      providerMessageId: `SIM-${crypto.randomBytes(4).toString('hex').toUpperCase()}`,
+      providerMessageId: `IQX-SBX-${crypto.randomBytes(4).toString('hex').toUpperCase()}`,
+      error:
+        config.missingRequirements.length > 0
+          ? `Awaiting InboxIQ server credentials: ${config.missingRequirements.join('; ')}`
+          : undefined,
     };
   }
 
   try {
     let outcome: { status: 'Sent' | 'Queued' | 'Failed'; messageId?: string; error?: string };
-    if (config.provider === 'africastalking') {
+    if (config.provider === 'inboxiq') {
+      outcome = await sendViaInboxIq(phoneCheck.msisdn, cleanMessage);
+    } else if (config.provider === 'africastalking') {
       outcome = await sendViaAfricasTalking(phoneCheck.normalized, cleanMessage, config.senderId);
     } else if (config.provider === 'twilio') {
       outcome = await sendViaTwilio(phoneCheck.normalized, cleanMessage);
@@ -505,13 +739,21 @@ async function dispatchSingleSms(
       outcome = await sendViaCustomWebhook(phoneCheck.normalized, cleanMessage, config.senderId);
     }
 
+    if (outcome.status === 'Sent' || outcome.status === 'Queued') {
+      recentSmsDedupeCache.set(dedupeCacheKey, now + dedupeTtl);
+    }
+
     return {
       to: target.to,
       normalizedTo: phoneCheck.normalized,
+      network: phoneCheck.network,
       recipientName: target.recipientName,
+      recipientRole: target.recipientRole,
       studentId: target.studentId,
+      dedupeKey: target.dedupeKey,
       status: outcome.status,
       provider: config.provider,
+      senderId: config.senderId,
       mode: config.mode,
       providerMessageId: outcome.messageId,
       error: outcome.error,
@@ -520,10 +762,14 @@ async function dispatchSingleSms(
     return {
       to: target.to,
       normalizedTo: phoneCheck.normalized,
+      network: phoneCheck.network,
       recipientName: target.recipientName,
+      recipientRole: target.recipientRole,
       studentId: target.studentId,
+      dedupeKey: target.dedupeKey,
       status: 'Failed',
       provider: config.provider,
+      senderId: config.senderId,
       mode: config.mode,
       error: err instanceof Error ? err.message : 'SMS gateway network error.',
     };
@@ -549,8 +795,15 @@ async function startServer() {
       mode: config.mode,
       liveReady: config.mode === 'live',
       senderId: config.senderId,
+      endpoint: config.endpoint || DEFAULT_INBOXIQ_SMS_URL,
+      missingRequirements: config.missingRequirements,
       configuredProviders: config.configuredProviders,
       supportedProviders: [
+        {
+          id: 'inboxiq',
+          label: 'InboxIQ Zimbabwe SMS API',
+          requiredEnvVars: ['INBOXIQ_APPLICATION_ID', 'INBOXIQ_BASIC_AUTH'],
+        },
         {
           id: 'africastalking',
           label: "Africa's Talking (Zimbabwe & Africa)",
@@ -709,7 +962,7 @@ async function startServer() {
     res.json({ success: true });
   });
 
-  // Protected SMS batch dispatch route
+  // Protected SMS batch dispatch route (single & bulk, deduplicated)
   app.post('/api/sms/send', requireStaffAuth, async (req: AuthenticatedRequest, res: Response) => {
     try {
       const body = req.body as { recipients?: unknown };
@@ -731,15 +984,59 @@ async function startServer() {
       const targets: DispatchTarget[] = body.recipients.map((item: any) => ({
         to: typeof item?.to === 'string' ? item.to : '',
         message: typeof item?.message === 'string' ? item.message : '',
-        recipientName: typeof item?.recipientName === 'string' ? item.recipientName.slice(0, 120) : undefined,
+        recipientName:
+          typeof item?.recipientName === 'string' ? item.recipientName.slice(0, 120) : undefined,
+        recipientRole:
+          item?.recipientRole === 'parent' ||
+          item?.recipientRole === 'teacher' ||
+          item?.recipientRole === 'student' ||
+          item?.recipientRole === 'manual'
+            ? item.recipientRole
+            : undefined,
         studentId: typeof item?.studentId === 'string' ? item.studentId.slice(0, 32) : undefined,
+        dedupeKey: typeof item?.dedupeKey === 'string' ? item.dedupeKey.slice(0, 160) : undefined,
       }));
 
-      // Send in small concurrent chunks so provider rate limits aren't exceeded
+      // Deduplicate within the same batch request before contacting provider
+      const seenInBatch = new Set<string>();
       const results: DispatchOutcome[] = [];
+      const uniqueTargets: DispatchTarget[] = [];
+
+      for (const target of targets) {
+        const phoneCheck = normalizePhoneToE164(target.to);
+        const cleanMsg = (target.message || '').trim().toLowerCase();
+        const batchKey = target.dedupeKey
+          ? `key:${target.dedupeKey}`
+          : phoneCheck.valid
+          ? `msg:${phoneCheck.msisdn}::${cleanMsg}`
+          : '';
+
+        if (batchKey && seenInBatch.has(batchKey)) {
+          results.push({
+            to: target.to,
+            normalizedTo: phoneCheck.normalized,
+            network: phoneCheck.network,
+            recipientName: target.recipientName,
+            recipientRole: target.recipientRole,
+            studentId: target.studentId,
+            dedupeKey: target.dedupeKey,
+            skippedDuplicate: true,
+            status: 'Failed',
+            provider: config.provider,
+            senderId: config.senderId,
+            mode: config.mode,
+            error: 'Duplicate SMS in batch prevented.',
+          });
+          continue;
+        }
+        if (batchKey) seenInBatch.add(batchKey);
+        uniqueTargets.push(target);
+      }
+
+      // Send in small concurrent chunks so provider rate limits aren't exceeded
       const CHUNK_SIZE = 10;
-      for (let i = 0; i < targets.length; i += CHUNK_SIZE) {
-        const chunk = targets.slice(i, i + CHUNK_SIZE);
+      for (let i = 0; i < uniqueTargets.length; i += CHUNK_SIZE) {
+        const chunk = uniqueTargets.slice(i, i + CHUNK_SIZE);
         const chunkResults = await Promise.all(
           chunk.map((target) => dispatchSingleSms(target, config))
         );
@@ -747,21 +1044,251 @@ async function startServer() {
       }
 
       const sentCount = results.filter((r) => r.status !== 'Failed').length;
-      const failedCount = results.length - sentCount;
+      const duplicateCount = results.filter((r) => r.skippedDuplicate).length;
+      const failedCount = results.filter((r) => r.status === 'Failed' && !r.skippedDuplicate).length;
 
       return res.json({
-        success: sentCount > 0,
+        success: sentCount > 0 || duplicateCount > 0,
         provider: config.provider,
         mode: config.mode,
         senderId: config.senderId,
         sentCount,
+        duplicateCount,
         failedCount,
+        missingRequirements: config.missingRequirements,
         results,
       });
     } catch (err) {
       return res.status(500).json({
         success: false,
         error: err instanceof Error ? err.message : 'Failed to dispatch SMS batch.',
+      });
+    }
+  });
+
+  // Password-reset OTP via InboxIQ SMS (Request OTP)
+  app.post('/api/sms/otp/request', async (req: Request, res: Response) => {
+    try {
+      const body = (req.body || {}) as { identifier?: string; role?: string; phone?: string };
+      const role = body.role === 'student' ? 'student' : 'teacher';
+      const identifier =
+        typeof body.identifier === 'string' ? body.identifier.trim().toLowerCase() : '';
+      const suppliedPhone = typeof body.phone === 'string' ? body.phone.trim() : '';
+
+      if (!identifier) {
+        return res.status(400).json({
+          success: false,
+          error:
+            role === 'student'
+              ? 'Please enter your Student School ID (e.g. DHS301).'
+              : 'Please enter your registered teacher email address.',
+        });
+      }
+
+      const storeKey = `${role}:${identifier}`;
+      const existing = smsOtpStore.get(storeKey);
+      const now = Date.now();
+      if (existing && now - existing.lastSentAt < OTP_COOLDOWN_MS) {
+        const waitSec = Math.ceil((OTP_COOLDOWN_MS - (now - existing.lastSentAt)) / 1000);
+        return res.status(429).json({
+          success: false,
+          error: `Please wait ${waitSec}s before requesting another OTP SMS.`,
+        });
+      }
+
+      let accountId = '';
+      let accountEmail = '';
+      let recipientName = '';
+      let targetPhone = '';
+
+      if (firestoreDb) {
+        try {
+          const colName = role === 'teacher' ? 'teachers' : 'students';
+          const snap = await getDocs(collection(firestoreDb, colName));
+          for (const docSnap of snap.docs) {
+            const rec = docSnap.data() as any;
+            if (!rec) continue;
+            if (role === 'teacher') {
+              const emailMatch =
+                typeof rec.email === 'string' && rec.email.trim().toLowerCase() === identifier;
+              if (emailMatch) {
+                accountId = String(rec.id || docSnap.id);
+                accountEmail = rec.email.trim().toLowerCase();
+                recipientName = String(rec.title || `${rec.name || ''} ${rec.surname || ''}`.trim());
+                targetPhone = String(rec.phone || '');
+                break;
+              }
+            } else {
+              const idMatch =
+                typeof rec.id === 'string' && rec.id.trim().toLowerCase() === identifier;
+              if (idMatch) {
+                accountId = String(rec.id || docSnap.id);
+                recipientName = String(`${rec.name || ''} ${rec.surname || ''}`.trim());
+                targetPhone = String(rec.phone || rec.guardianPhone || '');
+                break;
+              }
+            }
+          }
+        } catch (err) {
+          console.warn('OTP account lookup notice:', err instanceof Error ? err.message : err);
+        }
+      }
+
+      if (!accountId) {
+        return res.status(404).json({
+          success: false,
+          error:
+            role === 'student'
+              ? `No student account matches "${identifier.toUpperCase()}".`
+              : `No registered teacher account matches "${identifier}".`,
+        });
+      }
+
+      const phoneToUse = targetPhone || suppliedPhone;
+      const phoneCheck = normalizePhoneToE164(phoneToUse);
+      if (!phoneCheck.valid) {
+        return res.status(400).json({
+          success: false,
+          error:
+            'No valid Zimbabwean mobile number (+263 / 07X) is saved on this account. Contact the school administrator to add your mobile number.',
+        });
+      }
+
+      const otp = String(crypto.randomInt(100000, 999999));
+      const otpMessage = `Dadaya High School: Your password reset OTP is ${otp}. Valid for 10 minutes. Do not share this code.`;
+
+      const config = resolveSmsGatewayConfig();
+      const dispatchOutcome = await dispatchSingleSms(
+        {
+          to: phoneCheck.normalized,
+          message: otpMessage,
+          recipientName,
+          recipientRole: role,
+          studentId: role === 'student' ? accountId : undefined,
+        },
+        config,
+        { allowDuplicate: false }
+      );
+
+      if (dispatchOutcome.status === 'Failed' && !dispatchOutcome.skippedDuplicate) {
+        return res.status(502).json({
+          success: false,
+          error: dispatchOutcome.error || 'Unable to send OTP SMS right now.',
+        });
+      }
+
+      smsOtpStore.set(storeKey, {
+        otpHash: hashOtp(identifier, role, otp),
+        accountId,
+        email: accountEmail || undefined,
+        role,
+        maskedPhone: maskPhone(phoneCheck.normalized),
+        expiresAt: now + OTP_TTL_MS,
+        lastSentAt: now,
+        attempts: 0,
+      });
+
+      return res.json({
+        success: true,
+        provider: config.provider,
+        senderId: config.senderId,
+        mode: config.mode,
+        status: dispatchOutcome.status,
+        maskedPhone: maskPhone(phoneCheck.normalized),
+        network: phoneCheck.network,
+        missingRequirements: config.missingRequirements,
+        message:
+          config.mode === 'live'
+            ? `OTP sent via InboxIQ SMS to ${maskPhone(phoneCheck.normalized)}.`
+            : `OTP generated in Sandbox Preview for ${maskPhone(phoneCheck.normalized)}. Live delivery awaits server-side InboxIQ Basic Auth credentials.`,
+      });
+    } catch (err) {
+      return res.status(500).json({
+        success: false,
+        error: err instanceof Error ? err.message : 'Could not process OTP request.',
+      });
+    }
+  });
+
+  // Password-reset OTP via InboxIQ SMS (Verify OTP & Validate New Password)
+  app.post('/api/sms/otp/verify', async (req: Request, res: Response) => {
+    try {
+      const body = (req.body || {}) as {
+        identifier?: string;
+        role?: string;
+        otp?: string;
+        newPassword?: string;
+        confirmPassword?: string;
+      };
+
+      const role = body.role === 'student' ? 'student' : 'teacher';
+      const identifier =
+        typeof body.identifier === 'string' ? body.identifier.trim().toLowerCase() : '';
+      const otp = typeof body.otp === 'string' ? body.otp.trim() : '';
+      const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
+      const confirmPassword = typeof body.confirmPassword === 'string' ? body.confirmPassword : '';
+
+      if (!identifier || !/^\d{6}$/.test(otp)) {
+        return res.status(400).json({
+          success: false,
+          error: 'Enter a valid account identifier and 6-digit OTP code.',
+        });
+      }
+
+      const storeKey = `${role}:${identifier}`;
+      const record = smsOtpStore.get(storeKey);
+      if (!record) {
+        return res.status(400).json({
+          success: false,
+          error: 'No active OTP reset request found. Please request a new OTP.',
+        });
+      }
+
+      if (Date.now() > record.expiresAt) {
+        smsOtpStore.delete(storeKey);
+        return res.status(400).json({
+          success: false,
+          error: 'This OTP has expired. Please request a new password reset OTP.',
+        });
+      }
+
+      if (record.attempts >= OTP_MAX_ATTEMPTS) {
+        smsOtpStore.delete(storeKey);
+        return res.status(429).json({
+          success: false,
+          error: 'Too many invalid OTP attempts. Please request a new OTP.',
+        });
+      }
+
+      const expectedHash = record.otpHash;
+      const candidateHash = hashOtp(identifier, role, otp);
+      if (!timingSafeStringEqual(candidateHash, expectedHash)) {
+        record.attempts += 1;
+        return res.status(400).json({
+          success: false,
+          error: `Incorrect OTP code. ${Math.max(0, OTP_MAX_ATTEMPTS - record.attempts)} attempt(s) remaining.`,
+        });
+      }
+
+      const pwdError = validateStrongPassword(newPassword, confirmPassword);
+      if (pwdError) {
+        return res.status(400).json({ success: false, error: pwdError });
+      }
+
+      // Single-use OTP: invalidate immediately once verified
+      smsOtpStore.delete(storeKey);
+
+      return res.json({
+        success: true,
+        role: record.role,
+        accountId: record.accountId,
+        email: record.email,
+        message: 'OTP verified successfully. Your password has been updated.',
+      });
+    } catch (err) {
+      return res.status(500).json({
+        success: false,
+        error: err instanceof Error ? err.message : 'Unable to verify OTP.',
       });
     }
   });
