@@ -302,7 +302,9 @@ export async function sendSmsBatch(
     if (!resp.ok || !Array.isArray(data?.results)) {
       const fallbackError =
         resp.status === 404
-          ? 'SMS backend endpoint (/api/sms/send) was not found (HTTP 404). This usually means the app is open on a static-only host or an older published build without the Node/Express server running. Open the app with its server backend (server.ts) or use "Open Phone SMS App".'
+          ? 'SMS backend endpoint (/api/sms/send) was not found (HTTP 404). Deploy the latest code (including the /api folder and vercel.json) so Vercel serves the serverless SMS endpoint.'
+          : resp.status >= 500
+          ? `SMS backend server error (HTTP ${resp.status}). Check Vercel Function Logs and confirm INBOXIQ_APPLICATION_ID and INBOXIQ_BASIC_AUTH are valid.`
           : `SMS dispatch failed (HTTP ${resp.status}).`;
       return {
         success: false,
